@@ -158,14 +158,46 @@ Database changes are applied to development first, checked, then promoted to pro
 
 | Phase | Goal | Done when |
 |---|---|---|
-| **0. Environment & accounts** | Install Git, Node.js, VS Code. Create GitHub, Supabase (dev + prod) and Vercel accounts with two-factor. | Tools verified; accounts secured |
-| **1. Project skeleton** | Create the Next.js app, push it to private GitHub, deploy | A "Hello White Box" page opens on your phone |
-| **2. Database foundation** | Tenancy tables, roles, row-level security, seed data (White Box org/company/brand/yard, container types, WB001–WB040) | Separation tests pass; containers visible in dev database |
-| **3. Login & permissions** | Sign-in, admin two-factor, company switcher for central admins, branded app shell | You can log in from any device |
-| **4. Customers & projects** | Create, edit and search; contacts; notes; Square customer CSV import with linked IDs | Customers usable day-to-day |
-| **5. Container inventory & history** | Inventory list, status board, container detail with full history and maintenance | Every unit's status and history visible |
-| **6. Rentals** | Assign containers to projects; add or remove containers on existing projects; per-container dates and pricing | Know what's out, where, and at what rate |
-| **7. Jobs & scheduling** | Delivery/pickup calendar, today's jobs, completing jobs updates containers automatically | Schedule moves off Square Calendar |
-| **8. Production readiness** | Paid backups and restore test, production database, audit review | Go live alongside Square |
+| **0. Environment & accounts** ✅ | Install Git, Node.js, VS Code. Create GitHub, Supabase (dev + prod) and Vercel accounts with two-factor. | Tools verified; accounts secured |
+| **1. Project skeleton** ✅ | Create the Next.js app, push it to private GitHub, deploy | A "Hello White Box" page opens on your phone |
+| **2. Database foundation** ✅ | Tenancy tables, roles, row-level security, seed data (White Box org/company/brand/yard, container types, WB001–WB040) | Separation tests pass; containers visible in dev database |
+| **3. Login & permissions** ✅ | Sign-in, admin two-factor, company switcher for central admins, branded app shell | You can log in from any device |
+| **4. Customers & job sites** ✅ | Customers, categories, contacts, notes, job sites (incl. moving address), Square CSV import | Customers usable day-to-day |
+| **5. Container inventory, history & condition** | Inventory list, status board, container detail with full history and maintenance; **condition reports** (stains, damage, cleanliness, location on box, size, photos) | Every unit's status, history and condition visible |
+| **6. Rentals** | Assign containers to job sites; add/remove containers; per-container dates and pricing; storage-yard stays (IN_STORAGE) | Know what's out, where, and at what rate |
+| **6b. Rental agreements (e-contracts)** | Agreement template; auto-filled contract sent by email link; customer signs electronically; signed PDF stored with audit trail | Contracts signed without paper |
+| **7. Jobs & scheduling** | Deliveries, to-storage, from-storage, pickups; calendar/day view; driver phone view; basic routing (order stops, map, Google Maps multi-stop link); completing jobs updates containers + condition check | Schedule moves off Square Calendar |
+| **8. Invoicing & payments** | Invoices from rentals (first month, recurring monthly, fees, deposits, proration, sales tax setting); email invoices with a pay link; card + ACH autopay; reminders; payment status in the app | Invoices sent from the platform; Square billing retired gradually |
+| **9. Production readiness** | Paid backups and restore test, audit review | Real data in production |
 
-Later stages: Square API sync → billing → driver mobile → customer portal → second company → licensing.
+Later stages: route optimization (usage-metered) → customer portal → second company → licensing & platform billing.
+
+---
+
+## 9. Invoicing, contracts & payments
+
+### Rental agreements (Phase 6b)
+- **Template per company/brand** (licensees get their own), with placeholders filled from the rental: customer, job site, container numbers, rates, fees, start date, damage and cleaning terms (linked to condition reports).
+- **Sent by email link** (no login needed; secure, expiring link). Customer reviews, agrees to sign electronically, types/draws their signature.
+- **Audit trail** for each signature: who, when, IP address, device, exact document version, consent to e-sign (US ESIGN Act / UETA basics).
+- **Signed PDF** stored with the rental and emailed to both parties. Signed contracts can't be edited.
+- Can include **autopay authorization** (ACH or card) so the contract and payment setup happen together.
+- The agreement **text** should be reviewed by an attorney; the app handles delivery and signing.
+- Built in (no per-envelope fees), which also makes it part of the product for licensees.
+
+### Invoicing (Phase 8)
+- Invoices generated from rentals: first month + delivery fee, monthly recurring, pickup fee, damage/cleaning charges.
+- Proration, deposits, credits; sales-tax setting per company (confirm with an accountant whether container rental is taxable in Utah).
+- Email with a pay link; reminders for overdue invoices; payment status visible on the customer and rental.
+- Runs alongside Square at first (export or mark-as-paid), then replaces Square billing.
+
+### Payments & fees (researched 2026-11-20)
+- Today: ~$45k/yr, almost all online card payments on Square Free (3.3% + 30¢) ≈ **$1,550/yr** in fees.
+- Biggest saving is moving customers to **ACH**, which works even inside Square (~1%): 50% on ACH saves ≈ $550/yr; 100% ≈ $1,100/yr.
+- ACH options when the platform does billing: Stripe 0.8% capped $5; Helcim 0.5% + 25¢ capped $6; QuickBooks 1%. Switching processor only for ACH saves ~$130–200/yr at current volume. Worth it once the platform runs billing, volume grows (~$150k+/yr), or for licensing (Stripe Connect platform fees).
+- Card surcharging has state/card-network rules; a discount for paying by bank is the simpler incentive.
+
+### Licensing & platform billing (later)
+- Each licensee is an Organization; bill per organization: base subscription tier + included usage + metered overage (e.g. route optimizations), via a billing service (e.g. Stripe Billing).
+- Track usage of costly features per organization from day one; per-organization plans, limits and safety caps; usage page for licensees.
+- Optional platform fee on licensees' customer payments (Stripe Connect).
