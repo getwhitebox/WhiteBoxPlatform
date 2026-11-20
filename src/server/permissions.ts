@@ -13,6 +13,16 @@ export function canEditCustomers(session: Session): boolean {
   return session.isPlatformAdmin || session.roles.some((r) => OFFICE_ROLES.includes(r));
 }
 
+/** Can manage containers: status, details, maintenance, adding units. */
+export function canEditContainers(session: Session): boolean {
+  return canEditCustomers(session);
+}
+
+/** Can report condition issues and record inspections (includes drivers). */
+export function canReportIssues(session: Session): boolean {
+  return canEditCustomers(session) || session.roles.includes("DRIVER");
+}
+
 /** Can change company settings such as customer categories. */
 export function canManageSettings(session: Session): boolean {
   return session.isPlatformAdmin || session.roles.some((r) => ADMIN_ROLES.includes(r));

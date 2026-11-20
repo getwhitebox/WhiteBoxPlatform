@@ -288,6 +288,20 @@ describe("2. Company walls", () => {
     });
   });
 
+  test("condition reports are separated by company", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAs(w.users.staffA);
+      await expectRefused(
+        `INSERT INTO container_issues (id, "companyId", "containerId", type, "updatedAt")
+         VALUES (gen_random_uuid(), $1, $2, 'STAIN', now())`,
+        [w.companyB, w.containerB],
+        /row-level security/,
+      );
+      await expectRefused(`DELETE FROM container_issues`, [], /permission denied/);
+    });
+  });
+
   test("staff cannot change another company's container", async () => {
     await inRollback(async () => {
       const w = await buildWorld();

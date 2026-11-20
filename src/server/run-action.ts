@@ -9,6 +9,9 @@ const SAFE_MESSAGES = [
   "doesn't belong",
   "still has boxes",
   "already exists",
+  "already",
+  "on a rental",
+  "is retired",
 ];
 
 export async function runAction(

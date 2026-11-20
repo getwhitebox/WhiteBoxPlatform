@@ -78,6 +78,7 @@ model Company {
   containerTypes     ContainerType[]
   containers         Container[]
   containerEvents    ContainerEvent[]
+  containerIssues    ContainerIssue[]
   maintenance        MaintenanceRecord[]
   rentals            Rental[]
   jobs               Job[]
@@ -162,6 +163,8 @@ model User {
   memberships     Membership[]
   employee        Employee?
   containerEvents ContainerEvent[] @relation("EventRecordedBy")
+  issuesReported  ContainerIssue[] @relation("IssueReportedBy")
+  issuesResolved  ContainerIssue[] @relation("IssueResolvedBy")
   jobsCompleted   Job[]            @relation("JobCompletedBy")
   activityNotes   ActivityNote[]
   auditEntries    AuditLog[]
@@ -361,6 +364,7 @@ model Project {
   jobs             Job[]
   containersOnSite Container[]
   containerEvents  ContainerEvent[]
+  containerIssues  ContainerIssue[]
 
   @@index([companyId])
   @@index([customerId])
@@ -436,6 +440,7 @@ model Container {
   currentLocation Location?           @relation("ContainerCurrentLocation", fields: [currentLocationId], references: [id])
   currentProject  Project?            @relation(fields: [currentProjectId], references: [id])
   events          ContainerEvent[]
+  issues          ContainerIssue[]
   maintenance     MaintenanceRecord[]
   rentals         Rental[]
   jobs            Job[]
@@ -456,7 +461,8 @@ enum ContainerEventType {
   STATUS_CHANGED
   CONDITION_CHANGED
   INSPECTED
-  DAMAGE_REPORTED
+  DAMAGE_REPORTED // a condition issue was reported (stain, dent, dirty…)
+  ISSUE_RESOLVED // a condition issue was cleaned, repaired or accepted
   MAINTENANCE_STARTED
   MAINTENANCE_COMPLETED
   RETIRED
@@ -481,6 +487,7 @@ model ContainerEvent {
   rentalId            String?            @db.Uuid
   jobId               String?            @db.Uuid
   maintenanceRecordId String?            @db.Uuid
+  containerIssueId    String?            @db.Uuid
   notes               String?
   details             Json? // extra facts, e.g. previous and new company for a transfer
 
@@ -493,6 +500,7 @@ model ContainerEvent {
   rental            Rental?            @relation(fields: [rentalId], references: [id])
   job               Job?               @relation(fields: [jobId], references: [id])
   maintenanceRecord MaintenanceRecord? @relation(fields: [maintenanceRecordId], references: [id])
+  containerIssue    ContainerIssue?    @relation(fields: [containerIssueId], references: [id])
 
   @@index([containerId, occurredAt])
   @@index([companyId])
@@ -528,6 +536,90 @@ model MaintenanceRecord {
   @@index([companyId])
   @@index([containerId])
   @@map("maintenance_records")
+}
+
+enum IssueType {
+  STAIN
+  DIRTY // needs cleaning
+  DENT
+  RUST
+  DOOR_LOCK // door or lock problem
+  LEAK
+  ODOR
+  OTHER
+}
+
+/// Which surface of the container.
+enum IssueSurface {
+  FLOOR
+  LEFT_WALL
+  RIGHT_WALL
+  BACK_WALL // the closed end, opposite the doors
+  CEILING
+  DOORS
+  EXTERIOR
+}
+
+/// Along the length of the box, measured from the doors.
+enum IssueZone {
+  DOOR_END
+  MIDDLE
+  BACK_END
+}
+
+/// Across the width of the box, looking in from the doors.
+enum IssueSide {
+  LEFT
+  CENTER
+  RIGHT
+}
+
+enum IssueSeverity {
+  COSMETIC
+  NEEDS_CLEANING
+  NEEDS_REPAIR
+  OUT_OF_SERVICE
+}
+
+enum IssueStatus {
+  OPEN
+  RESOLVED // cleaned or repaired
+  ACCEPTED // accepted as normal wear; no action needed
+}
+
+/// A condition report: a stain, dent, dirt, etc. on a specific container.
+model ContainerIssue {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  companyId        String        @db.Uuid
+  containerId      String        @db.Uuid
+  type             IssueType
+  severity         IssueSeverity @default(COSMETIC)
+  surface          IssueSurface?
+  zone             IssueZone?
+  side             IssueSide?
+  approxSize       String? // e.g. "about 12 x 18 inches"
+  description      String?
+  status           IssueStatus   @default(OPEN)
+  /// The job site the box was at when reported (helps tell which rental caused it).
+  projectId        String?       @db.Uuid
+  reportedAt       DateTime      @default(now()) @db.Timestamptz
+  reportedByUserId String?       @db.Uuid
+  resolvedAt       DateTime?     @db.Timestamptz
+  resolvedByUserId String?       @db.Uuid
+  resolutionNote   String?
+  createdAt        DateTime      @default(now()) @db.Timestamptz
+  updatedAt        DateTime      @updatedAt @db.Timestamptz
+
+  company    Company          @relation(fields: [companyId], references: [id])
+  container  Container        @relation(fields: [containerId], references: [id])
+  project    Project?         @relation(fields: [projectId], references: [id])
+  reportedBy User?            @relation("IssueReportedBy", fields: [reportedByUserId], references: [id])
+  resolvedBy User?            @relation("IssueResolvedBy", fields: [resolvedByUserId], references: [id])
+  events     ContainerEvent[]
+
+  @@index([companyId, status])
+  @@index([containerId, status])
+  @@map("container_issues")
 }
 
 // =============================================================================
