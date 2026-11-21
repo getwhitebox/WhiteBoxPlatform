@@ -304,6 +304,19 @@ describe("2. Company walls", () => {
     });
   });
 
+  test("schedule day changes are separated by company", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAs(w.users.staffA);
+      await expectRefused(
+        `INSERT INTO schedule_overrides (id, "companyId", date, blocks, "updatedAt")
+         VALUES (gen_random_uuid(), $1, '2030-01-01', '[]', now())`,
+        [w.companyB],
+        /row-level security/,
+      );
+    });
+  });
+
   test("staff cannot change another company's container", async () => {
     await inRollback(async () => {
       const w = await buildWorld();

@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { requireSession } from "@/lib/session";
 import {
+  dayHoursSchema,
+  setDayHours,
   cancelJob,
   completeJob,
   completeSchema,
@@ -15,6 +17,7 @@ import {
 } from "@/server/jobs";
 import { formValues, validationFailed, type ActionState } from "@/server/forms";
 import { runAction } from "@/server/run-action";
+import { canManageSettings } from "@/server/permissions";
 
 function refresh(rentalId?: string | null) {
   revalidatePath("/schedule");
@@ -26,10 +29,13 @@ export async function scheduleJobAction(rentalId: string, _prev: ActionState, fo
   const values = formValues(formData);
   const parsed = scheduleSchema.safeParse(values);
   if (!parsed.success) return validationFailed(parsed.error, values);
-  const failed = await runAction(() => scheduleJob(session, rentalId, parsed.data).then(() => {}), values);
+  let warning: string | null = null;
+  const failed = await runAction(async () => {
+    warning = (await scheduleJob(session, rentalId, parsed.data)).warning;
+  }, values);
   if (failed) return failed;
   refresh(rentalId);
-  return { message: "Trip scheduled." };
+  return { message: warning ? `Trip scheduled. ${warning}` : "Trip scheduled." };
 }
 
 export async function rescheduleAction(jobId: string, rentalId: string | null, _prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -37,10 +43,13 @@ export async function rescheduleAction(jobId: string, rentalId: string | null, _
   const values = formValues(formData);
   const parsed = rescheduleSchema.safeParse(values);
   if (!parsed.success) return validationFailed(parsed.error, values);
-  const failed = await runAction(() => rescheduleJob(session, jobId, parsed.data), values);
+  let warning: string | null = null;
+  const failed = await runAction(async () => {
+    warning = await rescheduleJob(session, jobId, parsed.data);
+  }, values);
   if (failed) return failed;
   refresh(rentalId);
-  return { message: "Trip updated." };
+  return { message: warning ? `Trip updated. ${warning}` : "Trip updated." };
 }
 
 export async function cancelJobAction(jobId: string): Promise<ActionState> {
@@ -83,4 +92,15 @@ export async function completeJobAction(jobId: string, _prev: ActionState, formD
   if (failed) return failed;
   refresh(rentalId);
   return { message: "Trip completed." };
+}
+
+export async function setDayHoursAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const session = await requireSession();
+  const values = formValues(formData);
+  const parsed = dayHoursSchema.safeParse(values);
+  if (!parsed.success) return validationFailed(parsed.error, values);
+  const failed = await runAction(() => setDayHours(session, parsed.data, canManageSettings(session)), values);
+  if (failed) return failed;
+  refresh();
+  return { message: parsed.data.mode === "usual" ? "Back to the usual hours." : "Hours for this day saved." };
 }

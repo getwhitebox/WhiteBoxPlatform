@@ -19,6 +19,8 @@ import { optionalText } from "@/server/forms";
 import { canEditCustomers, canReportIssues, requirePermission } from "@/server/permissions";
 import { deliverFromStorageTx, endRentalTx, markDeliveredTx, moveToStorageTx, todayIn } from "@/server/rentals";
 import type { JobType, Prisma, RentalLocation, RentalStatus } from "@/generated/prisma/client";
+import { checkBlocks, fitsInBlocks, formatBlocks, parseBlocks, parseWeek, sortBlocks, type Block, type WeekHours } from "@/lib/hours";
+import { WEEKDAY_LABELS, formatTime } from "@/lib/labels";
 
 export const RENTAL_JOB_TYPES = ["DELIVERY", "TO_STORAGE", "FROM_STORAGE", "PICKUP"] as const;
 type RentalJobType = (typeof RENTAL_JOB_TYPES)[number];
@@ -36,9 +38,7 @@ export function jobTypesFor(r: { status: RentalStatus; location: RentalLocation 
 
 export type ScheduleSettings = {
   windowMinutes: number;
-  workDays: number[];
-  dayStart: string;
-  dayEnd: string;
+  hours: WeekHours;
   jobMinutes: Record<string, number>;
 };
 
@@ -46,19 +46,11 @@ export async function getScheduleSettings(session: Session): Promise<ScheduleSet
   return withUser(session.userId, async (db) => {
     const c = await db.company.findUniqueOrThrow({
       where: { id: session.company.id },
-      select: {
-        scheduleWindowMinutes: true,
-        scheduleWorkDays: true,
-        scheduleDayStart: true,
-        scheduleDayEnd: true,
-        scheduleJobMinutes: true,
-      },
+      select: { scheduleWindowMinutes: true, scheduleHours: true, scheduleJobMinutes: true },
     });
     return {
       windowMinutes: c.scheduleWindowMinutes,
-      workDays: c.scheduleWorkDays,
-      dayStart: c.scheduleDayStart,
-      dayEnd: c.scheduleDayEnd,
+      hours: parseWeek(c.scheduleHours),
       jobMinutes: (c.scheduleJobMinutes ?? {}) as Record<string, number>,
     };
   });
@@ -68,18 +60,38 @@ const timeField = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a time li
 const minutesField = (label: string) =>
   z.coerce.number({ error: `Enter ${label}.` }).int().min(5, `${label} must be at least 5 minutes.`).max(600);
 
-export const settingsSchema = z
-  .object({
-    windowMinutes: z.coerce.number().int().min(0).max(240),
-    workDays: z.array(z.coerce.number().int().min(0).max(6)).min(1, "Choose at least one working day."),
-    dayStart: timeField,
-    dayEnd: timeField,
-    DELIVERY: minutesField("delivery time"),
-    TO_STORAGE: minutesField("to-storage time"),
-    FROM_STORAGE: minutesField("from-storage time"),
-    PICKUP: minutesField("pickup time"),
-  })
-  .refine((v) => v.dayStart < v.dayEnd, { message: "The day must end after it starts.", path: ["dayEnd"] });
+/** Hours arrive from the form as JSON text: {"1": [["08:00","12:00"], ...], ...} */
+const weekHoursField = z.string().transform((text, ctx) => {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    ctx.addIssue({ code: "custom", message: "Working hours couldn't be read." });
+    return z.NEVER;
+  }
+  const week = parseWeek(raw);
+  for (const [day, blocks] of Object.entries(week)) {
+    const problem = checkBlocks(blocks);
+    if (problem) {
+      ctx.addIssue({ code: "custom", message: `${WEEKDAY_LABELS[Number(day)]}: ${problem}` });
+      return z.NEVER;
+    }
+  }
+  if (Object.keys(week).length === 0) {
+    ctx.addIssue({ code: "custom", message: "Add working hours for at least one day." });
+    return z.NEVER;
+  }
+  return week;
+});
+
+export const settingsSchema = z.object({
+  windowMinutes: z.coerce.number().int().min(0).max(240),
+  hours: weekHoursField,
+  DELIVERY: minutesField("delivery time"),
+  TO_STORAGE: minutesField("to-storage time"),
+  FROM_STORAGE: minutesField("from-storage time"),
+  PICKUP: minutesField("pickup time"),
+});
 
 export async function saveScheduleSettings(session: Session, input: z.infer<typeof settingsSchema>, canManage: boolean) {
   requirePermission(canManage);
@@ -94,16 +106,83 @@ export async function saveScheduleSettings(session: Session, input: z.infer<type
     };
     await db.company.update({
       where: { id: session.company.id },
-      data: {
-        scheduleWindowMinutes: input.windowMinutes,
-        scheduleWorkDays: [...new Set(input.workDays)].sort(),
-        scheduleDayStart: input.dayStart,
-        scheduleDayEnd: input.dayEnd,
-        scheduleJobMinutes: jobMinutes,
-      },
+      data: { scheduleWindowMinutes: input.windowMinutes, scheduleHours: input.hours, scheduleJobMinutes: jobMinutes },
     });
     await audit(db, session, { action: "update", entityType: "ScheduleSettings", entityId: session.company.id, after: { ...input, jobMinutes } });
   });
+}
+
+// ------------------------------------------------------------- day hours ---
+
+export type DayHours = { blocks: Block[]; changed: boolean; note: string | null };
+
+/** Working hours for one date: a one-off change if there is one, else the usual weekday hours. */
+export async function getDayHoursTx(db: Db, session: Session, dateIso: string): Promise<DayHours> {
+  const override = await db.scheduleOverride.findFirst({
+    where: { companyId: session.company.id, date: new Date(`${dateIso}T00:00:00Z`) },
+  });
+  if (override) return { blocks: sortBlocks(parseBlocks(override.blocks)), changed: true, note: override.note };
+  const c = await db.company.findUniqueOrThrow({ where: { id: session.company.id }, select: { scheduleHours: true } });
+  const weekday = new Date(`${dateIso}T00:00:00Z`).getUTCDay();
+  return { blocks: parseWeek(c.scheduleHours)[String(weekday)] ?? [], changed: false, note: null };
+}
+
+export async function getDayHours(session: Session, dateIso: string) {
+  return withUser(session.userId, (db) => getDayHoursTx(db, session, dateIso));
+}
+
+const blocksField = z.string().transform((text, ctx) => {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    ctx.addIssue({ code: "custom", message: "Hours couldn't be read." });
+    return z.NEVER;
+  }
+  const blocks = sortBlocks(parseBlocks(raw));
+  const problem = checkBlocks(blocks);
+  if (problem) {
+    ctx.addIssue({ code: "custom", message: problem });
+    return z.NEVER;
+  }
+  return blocks;
+});
+
+export const dayHoursSchema = z.object({
+  date: z.iso.date(),
+  mode: z.enum(["custom", "closed", "usual"]),
+  blocks: blocksField.optional(),
+  note: optionalText(200),
+});
+
+/** Change (or reset) the hours for one specific day. */
+export async function setDayHours(session: Session, input: z.infer<typeof dayHoursSchema>, canManage: boolean) {
+  requirePermission(canManage);
+  return withUser(session.userId, async (db) => {
+    const date = new Date(`${input.date}T00:00:00Z`);
+    if (input.mode === "usual") {
+      await db.scheduleOverride.deleteMany({ where: { companyId: session.company.id, date } });
+    } else {
+      const blocks = input.mode === "closed" ? [] : (input.blocks ?? []);
+      if (input.mode === "custom" && blocks.length === 0) throw new Error("Add at least one time block, or choose Closed.");
+      await db.scheduleOverride.upsert({
+        where: { companyId_date: { companyId: session.company.id, date } },
+        update: { blocks, note: input.note },
+        create: { companyId: session.company.id, date, blocks, note: input.note },
+      });
+    }
+    await audit(db, session, { action: "update", entityType: "ScheduleDayHours", after: input });
+  });
+}
+
+/** A friendly warning if a planned trip falls outside the day's hours. */
+async function hoursWarning(db: Db, session: Session, dateIso: string, plannedTime: string | null, minutes: number) {
+  const day = await getDayHoursTx(db, session, dateIso);
+  if (day.blocks.length === 0) return "Note: that day is set as not working.";
+  if (plannedTime && !fitsInBlocks(day.blocks, plannedTime, minutes)) {
+    return `Note: ${formatTime(plannedTime)} for ${minutes} min is outside that day's hours (${formatBlocks(day.blocks)}).`;
+  }
+  return null;
 }
 
 // ------------------------------------------------------------- scheduling ---
@@ -183,7 +262,8 @@ export async function scheduleJob(session: Session, rentalId: string, input: z.i
       },
     });
     await audit(db, session, { action: "create", entityType: "Job", entityId: job.id, after: job });
-    return job;
+    const warning = await hoursWarning(db, session, input.date, input.plannedTime, job.durationMinutes);
+    return { job, warning };
   });
 }
 
@@ -234,6 +314,7 @@ export async function rescheduleJob(session: Session, jobId: string, input: z.in
       },
     });
     await audit(db, session, { action: "update", entityType: "Job", entityId: jobId, before, after });
+    return hoursWarning(db, session, input.date, input.plannedTime, input.durationMinutes);
   });
 }
 
@@ -425,5 +506,19 @@ export async function countUpcoming(session: Session) {
       where: { companyId: session.company.id, archivedAt: null, status: { in: [...OPEN_JOB] }, scheduledDate: { lt: new Date(`${today}T00:00:00Z`) } },
     });
     return { today: todayCount, overdue };
+  });
+}
+
+/** One-off hour changes between two dates (for the week strip). */
+export async function listOverrides(session: Session, fromIso: string, toIso: string) {
+  return withUser(session.userId, async (db) => {
+    const rows = await db.scheduleOverride.findMany({
+      where: {
+        companyId: session.company.id,
+        date: { gte: new Date(`${fromIso}T00:00:00Z`), lte: new Date(`${toIso}T00:00:00Z`) },
+      },
+      select: { date: true, blocks: true },
+    });
+    return Object.fromEntries(rows.map((r) => [r.date.toISOString().slice(0, 10), sortBlocks(parseBlocks(r.blocks))]));
   });
 }

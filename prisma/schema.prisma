@@ -64,12 +64,13 @@ model Company {
   website        String?
 
   // Scheduling settings (each company sets its own; see docs/PLAN.md 9a)
-  scheduleWindowMinutes Int    @default(30) // customers are told planned time ± this
-  scheduleWorkDays      Int[]  @default([1, 2, 3, 4, 5, 6]) // 0 = Sunday … 6 = Saturday
-  scheduleDayStart      String @default("08:00")
-  scheduleDayEnd        String @default("17:00")
+  scheduleWindowMinutes Int  @default(30) // customers are told planned time ± this
+  /// Usual working hours: weekday (0 = Sunday ... 6 = Saturday) -> time blocks,
+  /// e.g. {"1": [["08:00","12:00"],["13:00","17:00"]], "6": [["08:00","12:00"]]}.
+  /// A weekday that is missing or empty is a day off.
+  scheduleHours         Json @default("{\"1\":[[\"08:00\",\"17:00\"]],\"2\":[[\"08:00\",\"17:00\"]],\"3\":[[\"08:00\",\"17:00\"]],\"4\":[[\"08:00\",\"17:00\"]],\"5\":[[\"08:00\",\"17:00\"]],\"6\":[[\"08:00\",\"17:00\"]]}")
   /// Typical minutes per job type, e.g. {"DELIVERY": 60, "PICKUP": 60}
-  scheduleJobMinutes    Json   @default("{\"DELIVERY\":60,\"TO_STORAGE\":60,\"FROM_STORAGE\":60,\"PICKUP\":60,\"RELOCATION\":60,\"SWAP\":75,\"SERVICE\":45}")
+  scheduleJobMinutes    Json @default("{\"DELIVERY\":60,\"TO_STORAGE\":60,\"FROM_STORAGE\":60,\"PICKUP\":60,\"RELOCATION\":60,\"SWAP\":75,\"SERVICE\":45}")
 
   createdAt  DateTime  @default(now()) @db.Timestamptz
   updatedAt  DateTime  @updatedAt @db.Timestamptz
@@ -88,6 +89,7 @@ model Company {
   containers         Container[]
   containerEvents    ContainerEvent[]
   containerIssues    ContainerIssue[]
+  scheduleOverrides  ScheduleOverride[]
   issuePhotos        ContainerIssuePhoto[]
   maintenance        MaintenanceRecord[]
   rentals            Rental[]
@@ -731,6 +733,23 @@ enum RentalLocation {
   SITE // at the job site's delivery address
   STORAGE // full, stored at one of our yards
   NEW_ADDRESS // delivered to the customer's new address (moving)
+}
+
+/// Different working hours for one specific day (holiday, short day, etc.).
+model ScheduleOverride {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  companyId String   @db.Uuid
+  date      DateTime @db.Date
+  /// Time blocks for that day, e.g. [["08:00","09:00"],["17:00","18:00"]]; empty = closed.
+  blocks    Json
+  note      String?
+  createdAt DateTime @default(now()) @db.Timestamptz
+  updatedAt DateTime @updatedAt @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@unique([companyId, date])
+  @@map("schedule_overrides")
 }
 
 enum JobType {

@@ -3,11 +3,14 @@ import Link from "next/link";
 import { requireSession } from "@/lib/session";
 import { formatAddress, formatPhone } from "@/lib/format";
 import { DOOR_FACING_LABELS, JOB_STATUS_LABELS, JOB_TYPE_LABELS, WEEKDAY_LABELS, arrivalWindow } from "@/lib/labels";
-import { countByDay, getScheduleSettings, listDay, type DayJob } from "@/server/jobs";
+import { countByDay, getDayHours, getScheduleSettings, listDay, listOverrides, type DayJob } from "@/server/jobs";
+import { canManageSettings } from "@/server/permissions";
+import { fitsInBlocks, formatBlocks, type Block } from "@/lib/hours";
 import { getYards, todayIn } from "@/server/rentals";
 import { canEditCustomers } from "@/server/permissions";
 import { Badge, btn, EmptyState, PageHeader } from "@/components/ui";
-import { cancelJobAction, completeJobAction, moveStopAction, onMyWayAction, rescheduleAction } from "./actions";
+import { cancelJobAction, completeJobAction, moveStopAction, onMyWayAction, rescheduleAction, setDayHoursAction } from "./actions";
+import { DayHoursForm } from "./day-hours-form";
 import { CompleteJobForm, RescheduleForm, SimpleActionButton } from "./job-forms";
 
 const TYPE_TONE = { DELIVERY: "green", TO_STORAGE: "blue", FROM_STORAGE: "blue", PICKUP: "amber", RELOCATION: "gray", SWAP: "gray", SERVICE: "gray" } as const;
@@ -52,14 +55,17 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
   const monday = addDays(date, -((weekday(date) + 6) % 7));
   const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
 
-  const [jobs, counts, settings, yards] = await Promise.all([
+  const [jobs, counts, settings, yards, dayHours, overrides] = await Promise.all([
     listDay(session, date),
     countByDay(session, week[0], week[6]),
     getScheduleSettings(session),
     getYards(session),
+    getDayHours(session, date),
+    listOverrides(session, week[0], week[6]),
   ]);
+  const hoursFor = (d: string): Block[] => overrides[d] ?? settings.hours[String(weekday(d))] ?? [];
   const canEdit = canEditCustomers(session);
-  const isWorkDay = settings.workDays.includes(weekday(date));
+  const isWorkDay = dayHours.blocks.length > 0;
 
   // Overlap check for a single truck: each timed trip vs the previous timed trip.
   const overlaps = new Set<string>();
@@ -97,7 +103,8 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
       <nav aria-label="This week" className="mb-4 grid grid-cols-7 gap-1">
         {week.map((d) => {
           const n = counts[d] ?? 0;
-          const work = settings.workDays.includes(weekday(d));
+          const work = hoursFor(d).length > 0;
+          const changed = d in overrides;
           return (
             <Link
               key={d}
@@ -115,10 +122,22 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
               <span className="block">{WEEKDAY_LABELS[weekday(d)]}</span>
               <span className="block text-base font-semibold tabular-nums">{Number(d.slice(8))}</span>
               <span className="block">{n > 0 ? `${n} trip${n > 1 ? "s" : ""}` : "–"}</span>
+              {changed && <span className="block text-[10px] font-semibold text-amber-600">changed hours</span>}
             </Link>
           );
         })}
       </nav>
+
+      <div className="mb-4 rounded-2xl bg-white p-4 text-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+        <p>
+          <span className="text-zinc-500 dark:text-zinc-400">Working hours: </span>
+          <strong>{formatBlocks(dayHours.blocks)}</strong>
+          {dayHours.changed && <span className="ml-2 text-amber-700 dark:text-amber-300">(changed for this day{dayHours.note ? `: ${dayHours.note}` : ""})</span>}
+        </p>
+        {canManageSettings(session) && (
+          <DayHoursForm action={setDayHoursAction} date={date} blocks={dayHours.blocks} changed={dayHours.changed} note={dayHours.note} />
+        )}
+      </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {routeUrl && (
@@ -156,6 +175,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
                     <span className="text-sm text-zinc-500 dark:text-zinc-400">· ~{j.durationMinutes} min</span>
                     {j.status !== "SCHEDULED" && <Badge tone={done ? "gray" : "amber"}>{JOB_STATUS_LABELS[j.status]}</Badge>}
                     {overlaps.has(j.id) && <Badge tone="red">Overlaps the previous trip</Badge>}
+                    {!done && j.plannedTime && !fitsInBlocks(dayHours.blocks, j.plannedTime, j.durationMinutes) && <Badge tone="red">Outside working hours</Badge>}
                   </div>
                   {canEdit && !done && (
                     <div className="flex gap-1">
