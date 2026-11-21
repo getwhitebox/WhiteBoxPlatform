@@ -131,7 +131,46 @@ export const DOOR_FACING_LABELS = {
 } as const;
 export const DOOR_FACING_OPTIONS = Object.entries(DOOR_FACING_LABELS).map(([value, label]) => ({ value, label }));
 
-export const RATE_PERIOD_LABELS ={ MONTHLY: "/mo", WEEKLY: "/wk", DAILY: "/day" } as const;
+export const JOB_TYPE_LABELS = {
+  DELIVERY: "Delivery",
+  TO_STORAGE: "To storage yard",
+  FROM_STORAGE: "From storage",
+  PICKUP: "Pickup",
+  RELOCATION: "Relocation",
+  SWAP: "Swap",
+  SERVICE: "Service visit",
+} as const;
+
+export const JOB_STATUS_LABELS = {
+  SCHEDULED: "Scheduled",
+  EN_ROUTE: "On the way",
+  COMPLETED: "Done",
+  CANCELLED: "Cancelled",
+} as const;
+
+export const WEEKDAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+/** "10:00" → "10:00 AM" */
+export function formatTime(hhmm: string | null | undefined) {
+  if (!hhmm) return "";
+  const [h, m] = hhmm.split(":").map(Number);
+  const suffix = h >= 12 ? "PM" : "AM";
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${suffix}`;
+}
+
+/** Planned 10:00 with ±30 → "9:30 AM – 10:30 AM". Empty time → "Any time". */
+export function arrivalWindow(hhmm: string | null | undefined, windowMinutes: number) {
+  if (!hhmm) return "Any time";
+  const [h, m] = hhmm.split(":").map(Number);
+  const mins = h * 60 + m;
+  const fmt = (t: number) => {
+    const c = Math.min(Math.max(t, 0), 24 * 60 - 1);
+    return formatTime(`${String(Math.floor(c / 60)).padStart(2, "0")}:${String(c % 60).padStart(2, "0")}`);
+  };
+  return windowMinutes > 0 ? `${fmt(mins - windowMinutes)} – ${fmt(mins + windowMinutes)}` : fmt(mins);
+}
+
+export const RATE_PERIOD_LABELS = { MONTHLY: "/mo", WEEKLY: "/wk", DAILY: "/day" } as const;
 
 /** "$185.00/mo" */
 export function formatRate(cents: number, period: keyof typeof RATE_PERIOD_LABELS) {

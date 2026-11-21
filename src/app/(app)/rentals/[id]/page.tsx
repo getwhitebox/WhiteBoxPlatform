@@ -3,8 +3,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { formatAddress, formatDate, formatDateTime } from "@/lib/format";
-import { CLEANLINESS_LABELS, CONTAINER_STATUS_LABELS, DOOR_FACING_LABELS, EVENT_LABELS, daysSince, formatRate, rentalStage, type Cleanliness } from "@/lib/labels";
+import { CLEANLINESS_LABELS, CONTAINER_STATUS_LABELS, DOOR_FACING_LABELS, EVENT_LABELS, JOB_STATUS_LABELS, JOB_TYPE_LABELS, arrivalWindow, daysSince, formatRate, rentalStage, type Cleanliness } from "@/lib/labels";
 import { getRental, getYards, todayIn } from "@/server/rentals";
+import { getScheduleSettings, jobTypesFor, listRentalJobs } from "@/server/jobs";
+import { cancelJobAction, scheduleJobAction } from "../../schedule/actions";
+import { ScheduleJobForm, SimpleActionButton } from "../../schedule/job-forms";
 import { canEditCustomers } from "@/server/permissions";
 import { Badge, Card, Details, EmptyState, PageHeader } from "@/components/ui";
 import { ConfirmButton } from "@/components/inline-forms";
@@ -22,6 +25,9 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
   if (!result) notFound();
   const { rental: r, events } = result;
   const yards = await getYards(session);
+  const [jobs, schedule] = await Promise.all([listRentalJobs(session, id), getScheduleSettings(session)]);
+  const openJob = jobs.find((j) => j.status === "SCHEDULED" || j.status === "EN_ROUTE");
+  const tripTypes = jobTypesFor(r);
   const canEdit = canEditCustomers(session);
   const today = todayIn(session.company.timeZone);
   const site = r.project;
@@ -90,10 +96,43 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
         )}
       </Card>
 
+      <Card title="Trips">
+        {jobs.length > 0 && (
+          <ul className="mb-3 space-y-2">
+            {jobs.map((j) => (
+              <li key={j.id} className="flex flex-wrap items-center gap-2 text-sm">
+                <Badge tone={j.status === "COMPLETED" ? "gray" : j.status === "CANCELLED" ? "gray" : "blue"}>{JOB_TYPE_LABELS[j.type]}</Badge>
+                <Link href={`/schedule?date=${j.scheduledDate.toISOString().slice(0, 10)}`} className="underline">
+                  {formatDate(j.scheduledDate)}
+                </Link>
+                <span>{arrivalWindow(j.plannedTime, j.windowMinutes)}</span>
+                <span className="text-zinc-500 dark:text-zinc-400">· {JOB_STATUS_LABELS[j.status]}</span>
+                {canEdit && (j.status === "SCHEDULED" || j.status === "EN_ROUTE") && (
+                  <SimpleActionButton action={cancelJobAction.bind(null, j.id)} label="Cancel" className="text-sm underline" confirm="Cancel this trip?" />
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {canEdit && tripTypes.length > 0 && !openJob && (
+          <ScheduleJobForm
+            action={scheduleJobAction.bind(null, id)}
+            types={tripTypes}
+            today={today}
+            yards={yards}
+            hasNewAddress={Boolean(site.newAddressLine1)}
+            windowMinutes={schedule.windowMinutes}
+            jobMinutes={schedule.jobMinutes}
+          />
+        )}
+        {openJob && <p className="text-sm text-zinc-600 dark:text-zinc-400">A trip is already scheduled. It updates this box automatically when the driver marks it done.</p>}
+        {jobs.length === 0 && tripTypes.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">No trips.</p>}
+      </Card>
+
       {canEdit && (r.status === "RESERVED" || r.status === "ACTIVE") && (
-        <Card title="Next step">
+        <Card title="Record a move without scheduling">
           <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
-            Record each move when it happens. (Scheduling these as driver jobs comes in the next phase.)
+            For moves that already happened, or weren&apos;t scheduled. Normally, schedule a trip above and the driver marks it done.
           </p>
           <div className="space-y-2">
             {r.status === "RESERVED" && (

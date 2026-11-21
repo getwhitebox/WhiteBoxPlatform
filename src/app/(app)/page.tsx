@@ -6,6 +6,7 @@ import { CONTAINER_STATUS_LABELS } from "@/lib/labels";
 import Link from "next/link";
 import { getAttentionCounts } from "@/server/containers";
 import { getRentalCounts } from "@/server/rentals";
+import { countUpcoming } from "@/server/jobs";
 
 const STATUS_LABELS = CONTAINER_STATUS_LABELS;
 
@@ -27,6 +28,7 @@ export default async function DashboardPage() {
   });
   const attention = await getAttentionCounts(session);
   const rentals = await getRentalCounts(session);
+  const trips = await countUpcoming(session);
 
   const counts = Object.fromEntries(byStatus.map((s) => [s.status, s._count._all])) as Partial<
     Record<ContainerStatus, number>
@@ -54,6 +56,22 @@ export default async function DashboardPage() {
             </Link>
           ))}
         </dl>
+      </section>
+
+      <section aria-labelledby="today" className="rounded-2xl bg-white p-5 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+        <h2 id="today" className="mb-2 font-medium text-zinc-900 dark:text-zinc-100">
+          Today
+        </h2>
+        <p className="text-sm">
+          <Link href="/schedule" className="underline">
+            {trips.today} {trips.today === 1 ? "trip" : "trips"} scheduled today
+          </Link>
+          {trips.overdue > 0 && (
+            <span className="ml-2 font-medium text-red-700 dark:text-red-300">
+              · {trips.overdue} past {trips.overdue === 1 ? "trip" : "trips"} not marked done
+            </span>
+          )}
+        </p>
       </section>
 
       <section aria-labelledby="rentals" className="rounded-2xl bg-white p-5 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">

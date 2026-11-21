@@ -19,6 +19,11 @@ const SAFE_MESSAGES = [
   "choose the",
   "job site is closed",
   "no new address",
+  "doesn't fit",
+  "already has a trip",
+  "trip not found",
+  "can't be completed",
+  "isn't linked",
 ];
 
 export async function runAction(
