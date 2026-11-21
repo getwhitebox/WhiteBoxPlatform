@@ -1,7 +1,8 @@
 "use client";
 // Forms used on the container pages.
 import Link from "next/link";
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { PhotoPicker } from "@/components/photo-picker";
 import { FieldGroup, FormError, SelectField, TextArea, TextField } from "@/components/form-fields";
 import { btn } from "@/components/ui";
 import {
@@ -154,8 +155,14 @@ export function ResolveIssueForm({ action }: { action: Action }) {
 }
 
 /** Full condition report form with the box diagram. */
-export function IssueForm({ action, cancelHref }: { action: Action; cancelHref: string }) {
+export function IssueForm({ action, cancelHref, companyId, containerId }: {
+  action: Action;
+  cancelHref: string;
+  companyId: string;
+  containerId: string;
+}) {
   const [state, formAction, pending] = useActionState(action, {});
+  const [uploading, setUploading] = useState(false);
   const v = (n: string) => state.values?.[n] ?? "";
   return (
     <form action={formAction} className="max-w-3xl space-y-4">
@@ -187,13 +194,16 @@ export function IssueForm({ action, cancelHref }: { action: Action; cancelHref: 
           />
         </div>
         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-          The date, your name and the job site the box is at are recorded automatically. Photos are coming in the next step.
+          The date, your name and the job site the box is at are recorded automatically.
         </p>
+      </FieldGroup>
+      <FieldGroup title="Photos">
+        <PhotoPicker companyId={companyId} containerId={containerId} onBusyChange={setUploading} />
       </FieldGroup>
       <FormError error={state.error} />
       <div className="flex gap-2">
-        <button type="submit" disabled={pending} className={btn.primary}>
-          {pending ? "Saving…" : "Save report"}
+        <button type="submit" disabled={pending || uploading} className={btn.primary}>
+          {pending ? "Saving…" : uploading ? "Waiting for photos…" : "Save report"}
         </button>
         <Link href={cancelHref} className={btn.secondary}>
           Cancel
@@ -253,5 +263,35 @@ export function DetailsForm({ action, types, yards, initial, isNew, cancelHref }
         </Link>
       </div>
     </form>
+  );
+}
+
+/** Add photos to an existing issue. */
+export function AddPhotosForm({ action, companyId, containerId }: {
+  action: Action;
+  companyId: string;
+  containerId: string;
+}) {
+  const [state, formAction, pending] = useActionState(action, {});
+  const [uploading, setUploading] = useState(false);
+  const [key, setKey] = useState(0);
+  // Clear the picker after a successful save (React's "adjust state while
+  // rendering" pattern: runs once per new result).
+  const [handled, setHandled] = useState(state);
+  if (state !== handled) {
+    setHandled(state);
+    if (state.message) setKey((k) => k + 1);
+  }
+  return (
+    <details className="mt-2">
+      <summary className={`${btn.link} cursor-pointer`}>Add photos</summary>
+      <form action={formAction} className="mt-2 space-y-2">
+        <PhotoPicker key={key} companyId={companyId} containerId={containerId} onBusyChange={setUploading} />
+        <Status state={state} />
+        <button type="submit" disabled={pending || uploading} className={btn.secondary}>
+          {pending ? "Saving…" : uploading ? "Waiting for photos…" : "Attach photos"}
+        </button>
+      </form>
+    </details>
   );
 }

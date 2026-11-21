@@ -15,9 +15,11 @@ import {
   type Cleanliness,
 } from "@/lib/labels";
 import { getContainer } from "@/server/containers";
+import { signedPhotoUrls } from "@/server/photo-urls";
 import { canEditContainers, canReportIssues } from "@/server/permissions";
 import { Badge, btn, Card, Details, EmptyState, PageHeader } from "@/components/ui";
 import {
+  addIssuePhotosAction,
   changeStatusAction,
   completeMaintenanceAction,
   containerNoteAction,
@@ -26,6 +28,7 @@ import {
   startMaintenanceAction,
 } from "../actions";
 import {
+  AddPhotosForm,
   CompleteMaintenanceForm,
   InspectionForm,
   NoteForm,
@@ -51,6 +54,29 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
   const openIssues = issues.filter((i) => i.status === "OPEN");
   const closedIssues = issues.filter((i) => i.status !== "OPEN");
   const openMaintenance = maintenance.filter((m) => m.status === "OPEN");
+  const photoUrls = await signedPhotoUrls(issues.flatMap((i) => i.photos.map((p) => p.storagePath)));
+  const Photos = ({ photos }: { photos: { id: string; storagePath: string }[] }) =>
+    photos.length === 0 ? null : (
+      <ul className="mt-2 flex flex-wrap gap-2">
+        {photos.map((p) => {
+          const url = photoUrls.get(p.storagePath);
+          return (
+            <li key={p.id}>
+              {url ? (
+                <a href={url} target="_blank" rel="noreferrer" title="Open full size">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={url} alt="Condition photo" className="h-24 w-24 rounded-lg object-cover ring-1 ring-zinc-300 dark:ring-zinc-700" />
+                </a>
+              ) : (
+                <span className="flex h-24 w-24 items-center justify-center rounded-lg bg-zinc-100 text-xs text-zinc-500 dark:bg-zinc-800">
+                  Photo unavailable
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
   const onRental = ["RESERVED", "IN_TRANSIT", "ON_RENT", "IN_STORAGE"].includes(c.status);
 
   return (
@@ -118,7 +144,17 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
                   Reported by {who(i.reportedBy)} · {formatDateTime(i.reportedAt, tz)}
                   {i.project && ` · at ${i.project.customer.displayName} (${i.project.name})`}
                 </p>
-                {canReport && <ResolveIssueForm action={resolveIssueAction.bind(null, i.id, id)} />}
+                <Photos photos={i.photos} />
+                {canReport && (
+                  <div className="flex flex-wrap gap-x-4">
+                    <ResolveIssueForm action={resolveIssueAction.bind(null, i.id, id)} />
+                    <AddPhotosForm
+                      action={addIssuePhotosAction.bind(null, i.id, id)}
+                      companyId={session.company.id}
+                      containerId={id}
+                    />
+                  </div>
+                )}
               </li>
             ))}
           </ul>
@@ -132,6 +168,7 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
                   <span className="text-zinc-900 dark:text-zinc-100">{ISSUE_TYPE_LABELS[i.type]}</span>
                   {issueLocation(i) && ` · ${issueLocation(i)}`} · {ISSUE_STATUS_LABELS[i.status]} {formatDate(i.resolvedAt)}
                   {i.resolutionNote && ` – ${i.resolutionNote}`}
+                  <Photos photos={i.photos} />
                 </li>
               ))}
             </ul>

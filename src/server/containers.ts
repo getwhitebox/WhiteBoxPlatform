@@ -120,6 +120,7 @@ export async function getContainer(session: Session, id: string) {
       where: { containerId: id },
       orderBy: [{ status: "asc" }, { reportedAt: "desc" }],
       include: {
+        photos: { where: { archivedAt: null }, orderBy: { createdAt: "asc" }, select: { id: true, storagePath: true } },
         reportedBy: { select: { fullName: true, email: true } },
         resolvedBy: { select: { fullName: true, email: true } },
         project: { select: { id: true, name: true, customer: { select: { displayName: true } } } },
@@ -308,10 +309,79 @@ export const issueSchema = z.object({
   description: optionalText(2000),
 });
 
-export async function reportIssue(session: Session, containerId: string, input: z.infer<typeof issueSchema>) {
+// --------------------------------------------------------------- photos ---
+
+const MAX_PHOTOS = 10;
+const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+
+/**
+ * Checks the photo values sent by the form ("path|size"). Paths must be in
+ * this company's folder for this container, as created by the photo picker.
+ */
+export function parsePhotos(raw: FormDataEntryValue[], companyId: string, containerId: string) {
+  const pattern = new RegExp(
+    `^${companyId}/${containerId}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jpg$`,
+  );
+  const photos = raw
+    .filter((v): v is string => typeof v === "string" && v.length > 0)
+    .map((v) => {
+      const [path, size] = v.split("|");
+      return { path, size: Number(size) };
+    });
+  if (photos.length > MAX_PHOTOS) throw new Error(`Up to ${MAX_PHOTOS} photos per report.`);
+  for (const p of photos) {
+    if (!pattern.test(p.path) || !Number.isInteger(p.size) || p.size <= 0 || p.size > MAX_PHOTO_BYTES) {
+      throw new Error("A photo couldn't be attached. Please try adding it again.");
+    }
+  }
+  return photos;
+}
+
+async function savePhotos(
+  db: Db,
+  session: Session,
+  issue: { id: string; companyId: string },
+  photos: { path: string; size: number }[],
+) {
+  if (photos.length === 0) return;
+  await db.containerIssuePhoto.createMany({
+    data: photos.map((p) => ({
+      companyId: issue.companyId,
+      issueId: issue.id,
+      storagePath: p.path,
+      contentType: "image/jpeg",
+      sizeBytes: p.size,
+      uploadedByUserId: session.userId,
+    })),
+    skipDuplicates: true,
+  });
+}
+
+/** Add more photos to an existing (open or closed) issue. */
+export async function addIssuePhotos(session: Session, issueId: string, rawPhotos: FormDataEntryValue[]) {
+  requirePermission(canReportIssues(session));
+  return withUser(session.userId, async (db) => {
+    const issue = await db.containerIssue.findFirst({ where: { id: issueId, companyId: session.company.id } });
+    if (!issue) throw new Error("Issue not found.");
+    const photos = parsePhotos(rawPhotos, issue.companyId, issue.containerId);
+    if (photos.length === 0) throw new Error("Choose at least one photo.");
+    const existing = await db.containerIssuePhoto.count({ where: { issueId, archivedAt: null } });
+    if (existing + photos.length > MAX_PHOTOS) throw new Error(`Up to ${MAX_PHOTOS} photos per report.`);
+    await savePhotos(db, session, issue, photos);
+    return issue.containerId;
+  });
+}
+
+export async function reportIssue(
+  session: Session,
+  containerId: string,
+  input: z.infer<typeof issueSchema>,
+  rawPhotos: FormDataEntryValue[] = [],
+) {
   requirePermission(canReportIssues(session));
   return withUser(session.userId, async (db) => {
     const c = await loadContainer(db, session, containerId);
+    const photos = parsePhotos(rawPhotos, c.companyId, containerId);
     const issue = await db.containerIssue.create({
       data: {
         ...input,
@@ -321,6 +391,7 @@ export async function reportIssue(session: Session, containerId: string, input: 
         reportedByUserId: session.userId,
       },
     });
+    await savePhotos(db, session, issue, photos);
     await recordEvent(db, session, c, {
       type: "DAMAGE_REPORTED",
       containerIssueId: issue.id,

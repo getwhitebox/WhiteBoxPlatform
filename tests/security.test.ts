@@ -202,13 +202,14 @@ describe("2. Company walls", () => {
     });
   });
 
-  test("White Box staff see only White Box containers (all 40)", async () => {
+  test("White Box staff see only White Box containers (all of them)", async () => {
     await inRollback(async () => {
       const w = await buildWorld();
+      const fleet = await count(`SELECT count(*) AS n FROM containers WHERE "companyId" = $1`, [w.companyA]);
       await actAs(w.users.staffA);
       const rows = await q<{ companyId: string }>(`SELECT DISTINCT "companyId" FROM containers`);
       assert.deepEqual(rows.map((r) => r.companyId), [w.companyA]);
-      assert.equal(await visibleContainers(), 40);
+      assert.equal(await visibleContainers(), fleet);
       assert.equal(await visibleCompanies(), 1);
     });
   });
@@ -229,10 +230,11 @@ describe("2. Company walls", () => {
   test("an org-wide admin sees every company in their organization – but not other organizations", async () => {
     await inRollback(async () => {
       const w = await buildWorld();
+      const fleet = await count(`SELECT count(*) AS n FROM containers WHERE "companyId" = $1`, [w.companyA]);
       await actAs(w.users.orgAdminA);
       const ids = (await q<{ id: string }>(`SELECT id FROM companies`)).map((r) => r.id).sort();
       assert.deepEqual(ids, [w.companyA, w.companyA2].sort());
-      assert.equal(await visibleContainers(), 41); // 40 WB + 1 Acquired Co
+      assert.equal(await visibleContainers(), fleet + 1); // White Box fleet + 1 Acquired Co box
     });
   });
 
@@ -383,6 +385,66 @@ describe("4. History is permanent", () => {
         [w.companyB, w.containerB],
         /row-level security/,
       );
+    });
+  });
+});
+
+describe("4b. Photo storage", () => {
+  /** Act as a signed-in Supabase login (how browsers reach photo storage). */
+  async function actAsLogin(userId: string | null) {
+    await db.query("SET LOCAL ROLE authenticated");
+    const claims = JSON.stringify(userId ? { sub: userId, role: "authenticated" } : { role: "anon" });
+    await db.query("SELECT set_config('request.jwt.claims', $1, true)", [claims]);
+    await db.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [userId ?? ""]);
+  }
+  const addPhoto = (companyId: string) =>
+    `INSERT INTO storage.objects (bucket_id, name) VALUES ('container-photos', '${companyId}/test/${Date.now()}-${Math.random()}.jpg')`;
+
+  test("the photo storage area is private", async () => {
+    const [bucket] = await q<{ public: boolean }>(`SELECT public FROM storage.buckets WHERE id = 'container-photos'`);
+    assert.equal(bucket?.public, false);
+  });
+
+  test("staff can add photos to their own company's folder", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAsLogin(w.users.staffA);
+      await db.query(addPhoto(w.companyA));
+    });
+  });
+
+  test("staff cannot add photos to another company's folder", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAsLogin(w.users.staffB);
+      await expectRefused(addPhoto(w.companyA), [], /row-level security/);
+    });
+  });
+
+  test("staff cannot see another company's photos, and nobody can delete them", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAsOwner();
+      await db.query(addPhoto(w.companyA));
+      await actAsLogin(w.users.staffB);
+      assert.equal(
+        await count(`SELECT count(*) AS n FROM storage.objects WHERE bucket_id = 'container-photos' AND name LIKE $1`, [`${w.companyA}/%`]),
+        0,
+      );
+      await actAsLogin(w.users.staffA);
+      assert.ok(
+        (await count(`SELECT count(*) AS n FROM storage.objects WHERE bucket_id = 'container-photos' AND name LIKE $1`, [`${w.companyA}/%`])) > 0,
+      );
+      const deleted = await db.query(`DELETE FROM storage.objects WHERE bucket_id = 'container-photos'`).catch(() => ({ rowCount: 0 }));
+      assert.equal(deleted.rowCount ?? 0, 0);
+    });
+  });
+
+  test("people who aren't signed in can't see or add photos", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAsLogin(null);
+      await expectRefused(addPhoto(w.companyA), [], /row-level security/);
     });
   });
 });

@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import {
   addContainer,
+  addIssuePhotos,
   addContainerNote,
   changeStatus,
   completeMaintenance,
@@ -67,7 +68,10 @@ export async function reportIssueAction(id: string, _prev: ActionState, formData
   const values = formValues(formData);
   const parsed = issueSchema.safeParse(values);
   if (!parsed.success) return validationFailed(parsed.error, values);
-  const failed = await runAction(() => reportIssue(session, id, parsed.data).then(() => {}), values);
+  const failed = await runAction(
+    () => reportIssue(session, id, parsed.data, formData.getAll("photo")).then(() => {}),
+    values,
+  );
   if (failed) return failed;
   redirect(page(id));
 }
@@ -135,4 +139,17 @@ export async function completeMaintenanceAction(
   if (failed) return failed;
   revalidatePath(page(containerId));
   return { message: "Maintenance completed." };
+}
+
+export async function addIssuePhotosAction(
+  issueId: string,
+  containerId: string,
+  _prev: ActionState,
+  formData: FormData,
+): Promise<ActionState> {
+  const session = await requireSession();
+  const failed = await runAction(() => addIssuePhotos(session, issueId, formData.getAll("photo")).then(() => {}));
+  if (failed) return failed;
+  revalidatePath(page(containerId));
+  return { message: "Photos added." };
 }

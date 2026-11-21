@@ -66,7 +66,7 @@ model Company {
   updatedAt      DateTime  @updatedAt @db.Timestamptz
   archivedAt     DateTime? @db.Timestamptz
 
-  organization       Organization        @relation(fields: [organizationId], references: [id])
+  organization       Organization          @relation(fields: [organizationId], references: [id])
   brands             Brand[]
   locations          Location[]
   memberships        Membership[]
@@ -79,6 +79,7 @@ model Company {
   containers         Container[]
   containerEvents    ContainerEvent[]
   containerIssues    ContainerIssue[]
+  issuePhotos        ContainerIssuePhoto[]
   maintenance        MaintenanceRecord[]
   rentals            Rental[]
   jobs               Job[]
@@ -162,10 +163,11 @@ model User {
 
   memberships     Membership[]
   employee        Employee?
-  containerEvents ContainerEvent[] @relation("EventRecordedBy")
-  issuesReported  ContainerIssue[] @relation("IssueReportedBy")
-  issuesResolved  ContainerIssue[] @relation("IssueResolvedBy")
-  jobsCompleted   Job[]            @relation("JobCompletedBy")
+  containerEvents ContainerEvent[]      @relation("EventRecordedBy")
+  issuesReported  ContainerIssue[]      @relation("IssueReportedBy")
+  issuesResolved  ContainerIssue[]      @relation("IssueResolvedBy")
+  photosUploaded  ContainerIssuePhoto[] @relation("PhotoUploadedBy")
+  jobsCompleted   Job[]                 @relation("JobCompletedBy")
   activityNotes   ActivityNote[]
   auditEntries    AuditLog[]
 
@@ -610,16 +612,40 @@ model ContainerIssue {
   createdAt        DateTime      @default(now()) @db.Timestamptz
   updatedAt        DateTime      @updatedAt @db.Timestamptz
 
-  company    Company          @relation(fields: [companyId], references: [id])
-  container  Container        @relation(fields: [containerId], references: [id])
-  project    Project?         @relation(fields: [projectId], references: [id])
-  reportedBy User?            @relation("IssueReportedBy", fields: [reportedByUserId], references: [id])
-  resolvedBy User?            @relation("IssueResolvedBy", fields: [resolvedByUserId], references: [id])
+  company    Company               @relation(fields: [companyId], references: [id])
+  container  Container             @relation(fields: [containerId], references: [id])
+  project    Project?              @relation(fields: [projectId], references: [id])
+  reportedBy User?                 @relation("IssueReportedBy", fields: [reportedByUserId], references: [id])
+  resolvedBy User?                 @relation("IssueResolvedBy", fields: [resolvedByUserId], references: [id])
   events     ContainerEvent[]
+  photos     ContainerIssuePhoto[]
 
   @@index([companyId, status])
   @@index([containerId, status])
   @@map("container_issues")
+}
+
+/// A photo attached to a condition report. The image itself is in the
+/// private "container-photos" storage area at `storagePath`
+/// (<companyId>/<containerId>/<random>.jpg).
+model ContainerIssuePhoto {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  companyId        String    @db.Uuid
+  issueId          String    @db.Uuid
+  storagePath      String    @unique
+  contentType      String
+  sizeBytes        Int
+  uploadedByUserId String?   @db.Uuid
+  createdAt        DateTime  @default(now()) @db.Timestamptz
+  archivedAt       DateTime? @db.Timestamptz
+
+  company    Company        @relation(fields: [companyId], references: [id])
+  issue      ContainerIssue @relation(fields: [issueId], references: [id])
+  uploadedBy User?          @relation("PhotoUploadedBy", fields: [uploadedByUserId], references: [id])
+
+  @@index([issueId])
+  @@index([companyId])
+  @@map("container_issue_photos")
 }
 
 // =============================================================================

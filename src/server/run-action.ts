@@ -12,6 +12,7 @@ const SAFE_MESSAGES = [
   "already",
   "on a rental",
   "is retired",
+  "photo",
 ];
 
 export async function runAction(

@@ -19,7 +19,12 @@ export default async function ReportIssuePage({ params }: { params: Promise<{ id
         title={`Report an issue on ${result.container.unitNumber}`}
         back={{ href: `/containers/${id}`, label: result.container.unitNumber }}
       />
-      <IssueForm action={reportIssueAction.bind(null, id)} cancelHref={`/containers/${id}`} />
+      <IssueForm
+        action={reportIssueAction.bind(null, id)}
+        cancelHref={`/containers/${id}`}
+        companyId={session.company.id}
+        containerId={id}
+      />
     </div>
   );
 }
