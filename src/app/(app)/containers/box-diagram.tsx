@@ -15,9 +15,12 @@ const SURFACES = Object.keys(ISSUE_SURFACE_LABELS) as IssueSurface[];
 export function BoxDiagram({ initial }: {
   initial?: { surface?: string; zone?: string; side?: string };
 }) {
-  const [surface, setSurface] = useState<string>(initial?.surface ?? "FLOOR");
-  const [zone, setZone] = useState<string>(initial?.zone ?? "");
-  const [side, setSide] = useState<string>(initial?.side ?? "");
+  // Empty values (a new report) fall back to the floor, the most common spot.
+  const startSurface = initial?.surface && initial.surface in ISSUE_SURFACE_LABELS ? initial.surface : "FLOOR";
+  const [surface, setSurface] = useState<string>(startSurface);
+  const [zone, setZone] = useState<string>(initial?.zone || "");
+  const [side, setSide] = useState<string>(initial?.side || "");
+  const surfaceLabel = ISSUE_SURFACE_LABELS[surface as IssueSurface] ?? "surface";
   const usesGrid = surface !== "DOORS" && surface !== "EXTERIOR";
 
   return (
@@ -51,7 +54,7 @@ export function BoxDiagram({ initial }: {
       {usesGrid && (
         <fieldset>
           <legend className="mb-1 text-sm font-medium text-zinc-700 dark:text-zinc-300">
-            Where on the {ISSUE_SURFACE_LABELS[surface as IssueSurface].toLowerCase()}? Tap a square (optional)
+            Where on the {surfaceLabel.toLowerCase()}? Tap a square (optional)
           </legend>
           <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
             Looking down on the box from above, standing at the doors. Left and right are as you look in.
