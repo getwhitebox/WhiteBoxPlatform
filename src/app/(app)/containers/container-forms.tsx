@@ -295,3 +295,31 @@ export function AddPhotosForm({ action, companyId, containerId }: {
     </details>
   );
 }
+
+/** "Move to another yard" dropdown for boxes that are at a yard. */
+export function MoveYardForm({ action, yards, currentId }: {
+  action: Action;
+  yards: { id: string; name: string }[];
+  currentId: string | null;
+}) {
+  const [state, formAction, pending] = useActionState(action, {});
+  const others = yards.filter((y) => y.id !== currentId);
+  if (others.length === 0) return null;
+  return (
+    <form action={formAction} className="mt-3 flex flex-wrap items-end gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+      <SelectField
+        name="yardId"
+        label="Move to another yard"
+        defaultValue={state.values?.yardId ?? others[0].id}
+        options={others.map((y) => ({ value: y.id, label: y.name }))}
+      />
+      <TextField name="note" label="Note (optional)" className="min-w-0 flex-1 basis-40" />
+      <button type="submit" disabled={pending} className={btn.secondary}>
+        {pending ? "Moving…" : "Move box"}
+      </button>
+      <div className="basis-full">
+        <Status state={state} />
+      </div>
+    </form>
+  );
+}

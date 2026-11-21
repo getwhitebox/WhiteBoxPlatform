@@ -23,6 +23,8 @@ const SAFE_MESSAGES = [
   "already has a trip",
   "still has",
   "at least one yard",
+  "customer's site",
+  "already at that yard",
   "trip not found",
   "can't be completed",
   "isn't linked",

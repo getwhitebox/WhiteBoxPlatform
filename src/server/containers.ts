@@ -566,3 +566,62 @@ export async function completeMaintenance(
     return c.id;
   });
 }
+
+// ------------------------------------------------------------ yard moves ---
+
+/** Statuses where the box is physically at one of our yards. */
+const AT_YARD: ContainerStatus[] = ["AVAILABLE", "RESERVED", "MAINTENANCE", "IN_STORAGE", "RETIRED"];
+
+export const moveYardSchema = z.object({
+  yardId: z.uuid("Choose a yard."),
+  note: optionalText(500),
+});
+
+/** Move a box that's at a yard to another yard (e.g. St George → Hurricane). */
+export async function moveToYard(session: Session, containerId: string, input: z.infer<typeof moveYardSchema>) {
+  requirePermission(canEditContainers(session));
+  return withUser(session.userId, async (db) => {
+    const c = await loadContainer(db, session, containerId);
+    if (!AT_YARD.includes(c.status)) {
+      throw new Error("This box is at a customer's site. It comes back to a yard with a pickup or to-storage trip.");
+    }
+    if (c.currentLocationId === input.yardId) throw new Error("The box is already at that yard.");
+    const yard = await db.location.findFirst({
+      where: { id: input.yardId, companyId: session.company.id, archivedAt: null },
+    });
+    if (!yard) throw new Error("That yard doesn't belong to this company.");
+    const from = c.currentLocationId
+      ? await db.location.findUnique({ where: { id: c.currentLocationId }, select: { name: true } })
+      : null;
+
+    await db.container.update({ where: { id: containerId }, data: { currentLocationId: yard.id } });
+
+    // A full box in storage: keep its rental's storage yard in step.
+    let rentalId: string | undefined;
+    if (c.status === "IN_STORAGE") {
+      const rental = await db.rental.findFirst({
+        where: { containerId, status: "ACTIVE", location: "STORAGE" },
+        select: { id: true },
+      });
+      if (rental) {
+        rentalId = rental.id;
+        await db.rental.update({ where: { id: rental.id }, data: { storageLocationId: yard.id } });
+      }
+    }
+
+    await db.containerEvent.create({
+      data: {
+        companyId: c.companyId,
+        containerId,
+        type: "TRANSFERRED_LOCATION",
+        occurredAt: new Date(),
+        recordedByUserId: session.userId,
+        fromLocationId: c.currentLocationId,
+        toLocationId: yard.id,
+        rentalId,
+        projectId: c.status === "IN_STORAGE" ? c.currentProjectId : null,
+        notes: input.note ?? `Moved from ${from?.name ?? "no yard"} to ${yard.name}.`,
+      },
+    });
+  });
+}

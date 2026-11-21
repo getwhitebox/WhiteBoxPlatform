@@ -16,12 +16,14 @@ import {
   type Cleanliness,
 } from "@/lib/labels";
 import { getContainer } from "@/server/containers";
+import { getYards } from "@/server/rentals";
 import { signedPhotoUrls } from "@/server/photo-urls";
 import { canEditContainers, canReportIssues } from "@/server/permissions";
 import { Badge, btn, Card, Details, EmptyState, PageHeader } from "@/components/ui";
 import {
   addIssuePhotosAction,
   changeStatusAction,
+  moveToYardAction,
   completeMaintenanceAction,
   containerNoteAction,
   inspectionAction,
@@ -31,6 +33,7 @@ import {
 import {
   AddPhotosForm,
   CompleteMaintenanceForm,
+  MoveYardForm,
   InspectionForm,
   NoteForm,
   ResolveIssueForm,
@@ -50,6 +53,8 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
   if (!result) notFound();
   const { container: c, issues, maintenance, events } = result;
   const canEdit = canEditContainers(session);
+  const yards = await getYards(session);
+  const atYard = ["AVAILABLE", "RESERVED", "MAINTENANCE", "IN_STORAGE", "RETIRED"].includes(result.container.status);
   const canReport = canReportIssues(session);
   const tz = session.company.timeZone;
   const openIssues = issues.filter((i) => i.status === "OPEN");
@@ -135,6 +140,9 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
             ],
           ]}
         />
+        {canEdit && atYard && (
+          <MoveYardForm action={moveToYardAction.bind(null, id)} yards={yards} currentId={c.currentLocation?.id ?? null} />
+        )}
       </Card>
 
       <Card title={`Open issues (${openIssues.length})`}>
