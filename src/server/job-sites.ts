@@ -116,12 +116,17 @@ export async function getJobSite(session: Session, id: string) {
           },
         },
         rentals: {
-          orderBy: { createdAt: "desc" },
+          orderBy: [{ status: "asc" }, { createdAt: "desc" }],
           select: {
             id: true,
             status: true,
+            location: true,
             startDate: true,
             endDate: true,
+            plannedStartDate: true,
+            storedSince: true,
+            rateCents: true,
+            ratePeriod: true,
             container: { select: { id: true, unitNumber: true, status: true } },
           },
         },

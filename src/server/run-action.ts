@@ -13,6 +13,12 @@ const SAFE_MESSAGES = [
   "on a rental",
   "is retired",
   "photo",
+  "no longer available",
+  "only a",
+  "only an",
+  "choose the",
+  "job site is closed",
+  "no new address",
 ];
 
 export async function runAction(

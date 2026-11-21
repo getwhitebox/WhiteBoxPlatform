@@ -36,6 +36,7 @@ async function refused(label: string, fn: () => Promise<unknown>, pattern: RegEx
 }
 
 async function main() {
+  const runStart = new Date();
   const admin = await owner.user.findFirstOrThrow({ where: { isPlatformAdmin: true } });
   const company = await owner.company.findFirstOrThrow({ where: { slug: "white-box-mobile-storage" } });
   const type = await owner.containerType.findFirstOrThrow({ where: { companyId: company.id } });
@@ -97,8 +98,9 @@ async function main() {
   ok("issue remembers where on the box", detail!.issues[0].zone === "DOOR_END" && detail!.issues[0].side === "LEFT");
 
   await changeStatus(session, test.id, { toStatus: "RETIRED", note: "Smoke test finished" });
-  const wbHistory = await owner.containerEvent.count({ where: { container: { unitNumber: { startsWith: "WB" } }, type: { not: "ADDED_TO_FLEET" } } });
-  ok("real WB boxes' history untouched", wbHistory === 0);
+  // Only the test box was touched: every event this run recorded belongs to ZZ999.
+  const stray = await owner.containerEvent.count({ where: { recordedAt: { gte: runStart }, container: { unitNumber: { not: "ZZ999" } } } });
+  ok("only the test box was touched", stray === 0);
 }
 
 main().catch((e) => { console.error("ERROR", e); process.exitCode = 1; }).finally(() => owner.$disconnect());

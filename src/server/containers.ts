@@ -112,6 +112,10 @@ export async function getContainer(session: Session, id: string) {
         homeLocation: { select: { id: true, name: true } },
         currentLocation: { select: { id: true, name: true } },
         currentProject: { select: { id: true, name: true, customer: { select: { id: true, displayName: true } } } },
+        rentals: {
+          where: { status: { in: ["RESERVED", "ACTIVE"] } },
+          select: { id: true, status: true, location: true, project: { select: { name: true, customer: { select: { displayName: true } } } } },
+        },
       },
     });
     if (!container) return null;

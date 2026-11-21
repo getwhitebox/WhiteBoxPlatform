@@ -12,6 +12,7 @@ import {
   ISSUE_STATUS_LABELS,
   ISSUE_TYPE_LABELS,
   issueLocation,
+  rentalStage,
   type Cleanliness,
 } from "@/lib/labels";
 import { getContainer } from "@/server/containers";
@@ -113,7 +114,9 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
           items={[
             [
               "Location",
-              c.currentProject ? (
+              c.status === "IN_STORAGE" && c.currentLocation ? (
+                `${c.currentLocation.name} (stored, full)`
+              ) : c.currentProject ? (
                 <Link href={`/sites/${c.currentProject.id}`} className="underline">
                   {c.currentProject.customer.displayName} · {c.currentProject.name}
                 </Link>
@@ -122,6 +125,14 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
               ),
             ],
             ["Home yard", c.homeLocation?.name],
+            [
+              "Current rental",
+              c.rentals[0] && (
+                <Link href={`/rentals/${c.rentals[0].id}`} className="underline">
+                  {rentalStage(c.rentals[0])} · {c.rentals[0].project.customer.displayName} ({c.rentals[0].project.name})
+                </Link>
+              ),
+            ],
           ]}
         />
       </Card>

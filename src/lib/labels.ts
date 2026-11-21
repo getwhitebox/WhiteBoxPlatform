@@ -110,3 +110,37 @@ export function issueLocation(i: { surface: IssueSurface | null; zone: IssueZone
     .join(", ");
   return [i.surface && ISSUE_SURFACE_LABELS[i.surface], where].filter(Boolean).join(" · ");
 }
+
+export const RENTAL_STATUS_LABELS = {
+  RESERVED: "Reserved",
+  ACTIVE: "Out",
+  ENDED: "Ended",
+  CANCELLED: "Cancelled",
+} as const;
+
+export const RENTAL_LOCATION_LABELS = {
+  SITE: "At job site",
+  STORAGE: "In storage yard",
+  NEW_ADDRESS: "At new address",
+} as const;
+
+export const RATE_PERIOD_LABELS = { MONTHLY: "/mo", WEEKLY: "/wk", DAILY: "/day" } as const;
+
+/** "$185.00/mo" */
+export function formatRate(cents: number, period: keyof typeof RATE_PERIOD_LABELS) {
+  return `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${RATE_PERIOD_LABELS[period]}`;
+}
+
+/** A rental's current stage in plain words, e.g. "In storage yard". */
+export function rentalStage(r: {
+  status: keyof typeof RENTAL_STATUS_LABELS;
+  location: keyof typeof RENTAL_LOCATION_LABELS;
+}) {
+  return r.status === "ACTIVE" ? RENTAL_LOCATION_LABELS[r.location] : RENTAL_STATUS_LABELS[r.status];
+}
+
+/** Whole days between a date and now. */
+export function daysSince(d: Date | null | undefined) {
+  if (!d) return null;
+  return Math.max(0, Math.floor((Date.now() - d.getTime()) / (24 * 3600 * 1000)));
+}

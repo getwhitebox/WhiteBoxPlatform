@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { formatAddress, formatDate } from "@/lib/format";
-import { CONTAINER_STATUS_LABELS } from "@/lib/labels";
+import { formatRate, rentalStage } from "@/lib/labels";
 import { getJobSite, JOB_SITE_STATUS_LABELS } from "@/server/job-sites";
 import { canEditCustomers } from "@/server/permissions";
 import { Badge, btn, Card, Details, EmptyState, PageHeader } from "@/components/ui";
@@ -20,6 +20,8 @@ export default async function JobSitePage({ params }: { params: Promise<{ id: st
   if (!result) notFound();
   const { site, notes } = result;
   const canEdit = canEditCustomers(session);
+  const openRentals = site.rentals.filter((r) => r.status === "RESERVED" || r.status === "ACTIVE");
+  const closedRentals = site.rentals.filter((r) => r.status === "ENDED" || r.status === "CANCELLED");
 
   const deliveryAddress = formatAddress({
     line1: site.siteAddressLine1,
@@ -94,19 +96,38 @@ export default async function JobSitePage({ params }: { params: Promise<{ id: st
         />
       </Card>
 
-      <Card title="Containers">
+      <Card
+        title={`Boxes (${openRentals.length} open)`}
+        actions={
+          canEdit &&
+          site.status !== "COMPLETED" &&
+          site.status !== "CANCELLED" && (
+            <Link href={`/sites/${id}/add-boxes`} className={btn.primary}>
+              + Add boxes
+            </Link>
+          )
+        }
+      >
         {site.rentals.length === 0 ? (
-          <EmptyState>No containers on this job site yet. Assigning containers comes in Phase 6 (Rentals).</EmptyState>
+          <EmptyState>No boxes on this job site yet. Use “Add boxes” to reserve one, or to enter a box that&apos;s already out.</EmptyState>
         ) : (
           <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
-            {site.rentals.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-3 py-2 text-sm">
-                <span className="font-medium text-zinc-900 dark:text-zinc-100">{r.container.unitNumber}</span>
-                <Badge>{CONTAINER_STATUS_LABELS[r.container.status]}</Badge>
-                <span className="text-zinc-500 dark:text-zinc-400">
-                  {formatDate(r.startDate)}
-                  {r.endDate && ` – ${formatDate(r.endDate)}`}
-                </span>
+            {[...openRentals, ...closedRentals].map((r) => (
+              <li key={r.id}>
+                <Link href={`/rentals/${r.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm hover:opacity-80">
+                  <span className="w-16 font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{r.container.unitNumber}</span>
+                  <Badge tone={r.status === "RESERVED" ? "amber" : r.status === "ACTIVE" ? "blue" : "gray"}>{rentalStage(r)}</Badge>
+                  <span className="flex-1 text-zinc-500 dark:text-zinc-400">
+                    {r.status === "RESERVED"
+                      ? `Planned ${formatDate(r.plannedStartDate) || "—"}`
+                      : r.status === "ACTIVE" && r.location === "STORAGE"
+                        ? `Stored since ${formatDate(r.storedSince)}`
+                        : r.startDate
+                          ? `${formatDate(r.startDate)}${r.endDate ? ` – ${formatDate(r.endDate)}` : ""}`
+                          : ""}
+                  </span>
+                  <span className="tabular-nums text-zinc-700 dark:text-zinc-300">{formatRate(r.rateCents, r.ratePeriod)}</span>
+                </Link>
               </li>
             ))}
           </ul>

@@ -5,6 +5,7 @@ import type { ContainerStatus } from "@/generated/prisma/client";
 import { CONTAINER_STATUS_LABELS } from "@/lib/labels";
 import Link from "next/link";
 import { getAttentionCounts } from "@/server/containers";
+import { getRentalCounts } from "@/server/rentals";
 
 const STATUS_LABELS = CONTAINER_STATUS_LABELS;
 
@@ -25,6 +26,7 @@ export default async function DashboardPage() {
     return { byStatus, yards };
   });
   const attention = await getAttentionCounts(session);
+  const rentals = await getRentalCounts(session);
 
   const counts = Object.fromEntries(byStatus.map((s) => [s.status, s._count._all])) as Partial<
     Record<ContainerStatus, number>
@@ -52,6 +54,32 @@ export default async function DashboardPage() {
             </Link>
           ))}
         </dl>
+      </section>
+
+      <section aria-labelledby="rentals" className="rounded-2xl bg-white p-5 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+        <h2 id="rentals" className="mb-3 font-medium text-zinc-900 dark:text-zinc-100">
+          Rentals
+        </h2>
+        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            ["Reserved", rentals.reserved, "reserved"],
+            ["At job sites", rentals.atSite, "site"],
+            ["In storage", rentals.inStorage, "storage"],
+            ["At new address", rentals.atNewAddress, "new-address"],
+          ].map(([label, n, show]) => (
+            <Link key={show} href={`/rentals?show=${show}`} className="rounded-xl bg-zinc-50 p-3 hover:bg-zinc-100 dark:bg-zinc-950 dark:hover:bg-zinc-800">
+              <dt className="text-xs text-zinc-500 dark:text-zinc-400">{label}</dt>
+              <dd className="text-2xl font-semibold tabular-nums text-zinc-900 dark:text-zinc-50">{n}</dd>
+            </Link>
+          ))}
+        </dl>
+        {rentals.longStorage > 0 && (
+          <p className="mt-3 text-sm">
+            <Link href="/rentals?show=storage" className="font-medium text-red-700 underline dark:text-red-300">
+              {rentals.longStorage} {rentals.longStorage === 1 ? "box has" : "boxes have"} been in storage over 6 months
+            </Link>
+          </p>
+        )}
       </section>
 
       <section aria-labelledby="attention" className="rounded-2xl bg-white p-5 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
