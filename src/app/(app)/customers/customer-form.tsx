@@ -50,6 +50,14 @@ export function CustomerForm({ action, categories, initial, cancelHref, submitLa
           <TextField name="phone" label="Phone" type="tel" inputMode="tel" defaultValue={v("phone")} error={err("phone")} />
           <TextField name="email" label="Email" type="email" inputMode="email" defaultValue={v("email")} error={err("email")} />
         </div>
+        <label className="flex items-center gap-2 text-sm text-zinc-800 dark:text-zinc-200">
+          <input
+            type="checkbox"
+            name="remindersOn"
+            defaultChecked={state.values ? state.values.remindersOn === "on" : initial?.remindersOn !== "false"}
+          />
+          Send appointment reminders by email (day before and “on our way”)
+        </label>
       </FieldGroup>
 
       <FieldGroup title="Address">

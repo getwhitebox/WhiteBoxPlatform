@@ -354,8 +354,9 @@ export async function markOnMyWay(session: Session, jobId: string) {
   requirePermission(canReportIssues(session));
   return withUser(session.userId, async (db) => {
     const job = await loadOpenJob(db, session, jobId);
+    if (job.status === "EN_ROUTE") return { rentalId: job.rentalId, firstTap: false };
     await db.job.update({ where: { id: jobId }, data: { status: "EN_ROUTE", onMyWayAt: new Date() } });
-    return job.rentalId;
+    return { rentalId: job.rentalId, firstTap: true };
   });
 }
 

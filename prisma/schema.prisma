@@ -72,6 +72,12 @@ model Company {
   /// Typical minutes per job type, e.g. {"DELIVERY": 60, "PICKUP": 60}
   scheduleJobMinutes    Json @default("{\"DELIVERY\":60,\"TO_STORAGE\":60,\"FROM_STORAGE\":60,\"PICKUP\":60,\"RELOCATION\":60,\"SWAP\":75,\"SERVICE\":45}")
 
+  // Customer reminders (see docs/PLAN.md 9a)
+  remindDayBefore Boolean @default(true)
+  remindOnMyWay   Boolean @default(true)
+  reminderReplyTo String? // where customer replies go, e.g. the office email
+  reminderPhone   String? // phone number shown in reminders
+
   createdAt  DateTime  @default(now()) @db.Timestamptz
   updatedAt  DateTime  @updatedAt @db.Timestamptz
   archivedAt DateTime? @db.Timestamptz
@@ -90,6 +96,7 @@ model Company {
   containerEvents    ContainerEvent[]
   containerIssues    ContainerIssue[]
   scheduleOverrides  ScheduleOverride[]
+  notifications      Notification[]
   issuePhotos        ContainerIssuePhoto[]
   maintenance        MaintenanceRecord[]
   rentals            Rental[]
@@ -289,6 +296,7 @@ model Customer {
   postalCode   String?
   country      String         @default("US")
   notes        String?
+  remindersOff Boolean        @default(false) // don't send appointment reminders
   createdAt    DateTime       @default(now()) @db.Timestamptz
   updatedAt    DateTime       @updatedAt @db.Timestamptz
   archivedAt   DateTime?      @db.Timestamptz
@@ -752,6 +760,44 @@ model ScheduleOverride {
   @@map("schedule_overrides")
 }
 
+enum NotificationKind {
+  DAY_BEFORE
+  ON_MY_WAY
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+}
+
+enum NotificationStatus {
+  SENT
+  FAILED
+  SKIPPED // e.g. no email address, customer opted out, sending not set up
+}
+
+/// A record of every reminder sent (or not sent, and why) to a customer.
+model Notification {
+  id         String              @id @default(uuid(7)) @db.Uuid
+  companyId  String              @db.Uuid
+  jobId      String              @db.Uuid
+  kind       NotificationKind
+  channel    NotificationChannel @default(EMAIL)
+  status     NotificationStatus
+  recipient  String?
+  subject    String?
+  reason     String? // why it failed or was skipped
+  providerId String? // the email service's message id
+  createdAt  DateTime            @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id])
+  job     Job     @relation(fields: [jobId], references: [id])
+
+  @@index([jobId])
+  @@index([companyId, createdAt])
+  @@map("notifications")
+}
+
 enum JobType {
   DELIVERY // yard → job site
   TO_STORAGE // customer → our yard, box stays full and rented
@@ -806,6 +852,7 @@ model Job {
   assignedEmployee Employee?        @relation(fields: [assignedEmployeeId], references: [id])
   completedBy      User?            @relation("JobCompletedBy", fields: [completedByUserId], references: [id])
   containerEvents  ContainerEvent[]
+  notifications    Notification[]
 
   @@index([companyId, scheduledDate])
   @@index([rentalId])

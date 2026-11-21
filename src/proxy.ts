@@ -11,7 +11,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { checkSupabaseConfig, configProblemPage } from "@/lib/config";
 
 // Pages anyone can open without logging in.
-const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth"];
+// "/api/cron" is protected by its own secret (see the route).
+const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth", "/api/cron"];
 
 export async function proxy(request: NextRequest) {
   // If a required setting is missing or malformed, say which one (by name).

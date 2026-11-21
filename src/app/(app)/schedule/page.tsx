@@ -9,7 +9,9 @@ import { fitsInBlocks, formatBlocks, type Block } from "@/lib/hours";
 import { getYards, todayIn } from "@/server/rentals";
 import { canEditCustomers } from "@/server/permissions";
 import { Badge, btn, EmptyState, PageHeader } from "@/components/ui";
-import { cancelJobAction, completeJobAction, moveStopAction, onMyWayAction, rescheduleAction, setDayHoursAction } from "./actions";
+import { cancelJobAction, completeJobAction, moveStopAction, onMyWayAction, rescheduleAction, sendDayBeforeAction, setDayHoursAction } from "./actions";
+import { listNotificationsForJobs } from "@/server/reminders";
+import { formatDateTime } from "@/lib/format";
 import { DayHoursForm } from "./day-hours-form";
 import { CompleteJobForm, RescheduleForm, SimpleActionButton } from "./job-forms";
 
@@ -63,6 +65,8 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
     getDayHours(session, date),
     listOverrides(session, week[0], week[6]),
   ]);
+  const notes = await listNotificationsForJobs(session, jobs.map((j) => j.id));
+  const notesFor = (jobId: string) => notes.filter((n) => n.jobId === jobId);
   const hoursFor = (d: string): Block[] => overrides[d] ?? settings.hours[String(weekday(d))] ?? [];
   const canEdit = canEditCustomers(session);
   const isWorkDay = dayHours.blocks.length > 0;
@@ -144,6 +148,13 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
           <a href={routeUrl} target="_blank" rel="noreferrer" className={btn.primary}>
             🗺 Open route in Google Maps
           </a>
+        )}
+        {canEdit && date > today && jobs.some((j) => j.status === "SCHEDULED") && (
+          <SimpleActionButton
+            action={sendDayBeforeAction.bind(null, date)}
+            label="✉ Send reminders for this day now"
+            confirm="Email reminders to customers with trips on this day? (Anyone already reminded is skipped.)"
+          />
         )}
         <span className="text-sm text-zinc-500 dark:text-zinc-400">
           To schedule a trip, open a rental (Rentals, or a job site&apos;s box list) and choose “Schedule trip”.
@@ -232,6 +243,22 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
                   )}
                   {j.notes && <p className="sm:col-span-2"><span className="text-zinc-500 dark:text-zinc-400">Trip notes: </span>{j.notes}</p>}
                 </div>
+
+                {notesFor(j.id).length > 0 && (
+                  <ul className="mt-2 space-y-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    {notesFor(j.id).slice(0, 3).map((n, k) => (
+                      <li key={k}>
+                        ✉ {n.kind === "DAY_BEFORE" ? "Day-before reminder" : "“On our way” email"}{" "}
+                        {n.status === "SENT" ? (
+                          <span className="text-emerald-700 dark:text-emerald-300">sent{n.recipient ? ` to ${n.recipient}` : ""}</span>
+                        ) : (
+                          <span className="text-amber-700 dark:text-amber-300">not sent – {n.reason}</span>
+                        )}{" "}
+                        · {formatDateTime(n.createdAt, session.company.timeZone)}
+                      </li>
+                    ))}
+                  </ul>
+                )}
 
                 {!done && (
                   <div className="mt-3 space-y-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">

@@ -42,11 +42,18 @@ If the user id isn't set, the database returns nothing ("fail closed").
 
 The **database owner connection** (`postgres`, used by migrations and the seed script) bypasses the company walls. It must never be used to serve a user's request.
 
+## Background tasks (no one signed in)
+
+The daily reminder run (`/api/cron/reminders`) has no signed-in user, so it uses the **system connection** (`src/lib/system-db.ts`), which is not limited by company walls. Safeguards:
+- The route only works with the secret `CRON_SECRET` that Vercel sends; everyone else gets "401 Unauthorized".
+- It only reads trips and writes to the reminder log, and returns counts only, never customer details.
+- The system connection must never be used to serve a page.
+
 ## Rules for future changes
 
 1. **Every new table** must switch on row-level security and get a policy. The test *"every table has row-level security switched on"* fails if one is forgotten.
 2. Business tables must have a `companyId` column and a company-wall policy.
-3. Grant `app_user` only `SELECT, INSERT, UPDATE` (new tables get this automatically). Never grant `DELETE`.
+3. Grant `app_user` only `SELECT, INSERT, UPDATE` (new tables get this automatically). Never grant `DELETE`. For add-only tables (history, logs), explicitly `REVOKE UPDATE` too, because the automatic grant includes it.
 4. Keep the Supabase **service role key** and the **database password** secret: server-side settings only, never in the browser or in GitHub.
 
 ## Known gaps (to handle in the app layer)

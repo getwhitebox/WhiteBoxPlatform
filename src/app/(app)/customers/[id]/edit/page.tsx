@@ -36,6 +36,7 @@ export default async function EditCustomerPage({ params }: { params: Promise<{ i
           state: customer.state,
           postalCode: customer.postalCode,
           notes: customer.notes,
+          remindersOn: customer.remindersOff ? "false" : "true",
         }}
       />
     </div>

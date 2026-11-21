@@ -32,6 +32,11 @@ export const customerSchema = z
     state: optionalText(50),
     postalCode: optionalText(20),
     notes: optionalText(5000),
+    // Checkbox "Send appointment reminders" (checked = on).
+    remindersOn: z
+      .string()
+      .optional()
+      .transform((v) => v === "on" || v === "true"),
   })
   .refine((c) => c.firstName || c.lastName || c.businessName, {
     message: "Enter a first or last name, or a business name.",
@@ -41,8 +46,10 @@ export const customerSchema = z
 export type CustomerInput = z.infer<typeof customerSchema>;
 
 function toData(input: CustomerInput) {
+  const { remindersOn, ...rest } = input;
   return {
-    ...input,
+    ...rest,
+    remindersOff: !remindersOn,
     phone: input.phone ? formatPhone(input.phone) : null,
     displayName: customerDisplayName(input),
   };

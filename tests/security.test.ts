@@ -304,6 +304,16 @@ describe("2. Company walls", () => {
     });
   });
 
+  test("the reminder log can't be read across companies, edited or deleted", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAs(w.users.staffB);
+      assert.equal(await count(`SELECT count(*) AS n FROM notifications WHERE "companyId" = $1`, [w.companyA]), 0);
+      await expectRefused(`UPDATE notifications SET status = 'SENT'`, [], /permission denied/);
+      await expectRefused(`DELETE FROM notifications`, [], /permission denied/);
+    });
+  });
+
   test("schedule day changes are separated by company", async () => {
     await inRollback(async () => {
       const w = await buildWorld();

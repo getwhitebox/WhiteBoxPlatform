@@ -77,6 +77,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             ["Phone", customer.phone && <a href={`tel:${customer.phone}`} className="underline">{customer.phone}</a>],
             ["Email", customer.email && <a href={`mailto:${customer.email}`} className="underline">{customer.email}</a>],
             ["Address", address],
+            ["Reminders", customer.remindersOff ? "Off – this customer doesn't get appointment reminders" : customer.email ? "On (by email)" : "No email address – reminders can't be sent"],
             ["Notes", customer.notes && <span className="whitespace-pre-wrap">{customer.notes}</span>],
           ]}
         />

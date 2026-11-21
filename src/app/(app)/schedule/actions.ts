@@ -18,6 +18,7 @@ import {
 import { formValues, validationFailed, type ActionState } from "@/server/forms";
 import { runAction } from "@/server/run-action";
 import { canManageSettings } from "@/server/permissions";
+import { sendDayBeforeNow, sendOnMyWay } from "@/server/reminders";
 
 function refresh(rentalId?: string | null) {
   revalidatePath("/schedule");
@@ -72,12 +73,15 @@ export async function moveStopAction(jobId: string, direction: "up" | "down") {
 export async function onMyWayAction(jobId: string): Promise<ActionState> {
   const session = await requireSession();
   let rentalId: string | null = null;
+  let firstTap = false;
   const failed = await runAction(async () => {
-    rentalId = await markOnMyWay(session, jobId);
+    ({ rentalId, firstTap } = await markOnMyWay(session, jobId));
   });
   if (failed) return failed;
+  // Tell the customer (only on the first tap). A failed email never undoes the tap.
+  const sent = firstTap ? await sendOnMyWay(session, jobId) : null;
   refresh(rentalId);
-  return { message: "Marked on the way." };
+  return { message: sent === "sent" ? "On the way – customer emailed." : "Marked on the way." };
 }
 
 export async function completeJobAction(jobId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -104,3 +108,17 @@ export async function setDayHoursAction(_prev: ActionState, formData: FormData):
   refresh();
   return { message: parsed.data.mode === "usual" ? "Back to the usual hours." : "Hours for this day saved." };
 }
+
+export async function sendDayBeforeAction(dateIso: string): Promise<ActionState> {
+  const session = await requireSession();
+  let summary: Record<string, number> = {};
+  const failed = await runAction(async () => {
+    summary = await sendDayBeforeNow(session, dateIso);
+  });
+  if (failed) return failed;
+  refresh();
+  const sent = summary.sent ?? 0;
+  const skipped = (summary.skipped ?? 0) + (summary.failed ?? 0);
+  return { message: `${sent} reminder${sent === 1 ? "" : "s"} sent${summary["already-sent"] ? `, ${summary["already-sent"]} already sent` : ""}${skipped ? `, ${skipped} not sent (see each trip)` : ""}.` };
+}
+
