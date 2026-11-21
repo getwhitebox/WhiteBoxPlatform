@@ -21,6 +21,8 @@ const SAFE_MESSAGES = [
   "no new address",
   "doesn't fit",
   "already has a trip",
+  "still has",
+  "at least one yard",
   "trip not found",
   "can't be completed",
   "isn't linked",
