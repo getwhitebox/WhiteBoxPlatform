@@ -174,6 +174,26 @@ Later stages: route optimization (usage-metered) → customer portal → second 
 
 ---
 
+## 9a. Scheduling (Phase 7): per-company settings
+
+Everything business-specific is a **company setting** (licensees configure their own); White Box's answers are its defaults.
+
+| Setting | White Box default (2026-11-21) |
+|---|---|
+| Appointment style | Planned time with an arrival window of **±30 minutes** (e.g. planned 10:00 → "between 9:30 and 10:30") |
+| Job duration | Delivery **45–75 min** → default 60 min; pickups and storage moves default 60 min (editable per type) |
+| Working days | **Monday–Saturday** (hours: to confirm; default 8am–5pm, editable) |
+| Trucks / drivers | **1 truck, 1 driver** |
+| Customer reminders | **Day before** (time + window) and **~30 minutes before** ("on our way") |
+
+Notes:
+- The 30-minute "on our way" message is best sent when the driver taps **"On my way"** for the next stop, since real timing shifts during the day; a clock-based fallback is possible.
+- Reminders by **email** are free (Resend free tier, from getwhitebox.com). Reminders by **text (SMS)** need an SMS provider (e.g. Twilio): roughly a cent or two per text plus about $1–2/month for a number, and US carrier registration for business texting (one-time and small monthly fees). Confirm current pricing when building.
+- The office can override the window or set an exact time for any job ("after 2pm only").
+- Actual times are recorded when the driver completes a job.
+
+---
+
 ## 9. Invoicing, contracts & payments
 
 ### Rental agreements (Phase 6b)
