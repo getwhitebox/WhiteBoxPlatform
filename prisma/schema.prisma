@@ -51,20 +51,29 @@ model Organization {
 
 /// An operating business with its own customers, inventory, employees and operations.
 model Company {
-  id             String    @id @default(uuid(7)) @db.Uuid
-  organizationId String    @db.Uuid
+  id             String  @id @default(uuid(7)) @db.Uuid
+  organizationId String  @db.Uuid
   name           String // display name, e.g. "White Box Mobile Storage"
   legalName      String?
   slug           String // short web-safe name, unique within the organization
   unitPrefix     String // container numbering prefix, e.g. "WB" → WB001
-  timeZone       String    @default("America/Denver")
-  currency       String    @default("USD")
+  timeZone       String  @default("America/Denver")
+  currency       String  @default("USD")
   phone          String?
   email          String?
   website        String?
-  createdAt      DateTime  @default(now()) @db.Timestamptz
-  updatedAt      DateTime  @updatedAt @db.Timestamptz
-  archivedAt     DateTime? @db.Timestamptz
+
+  // Scheduling settings (each company sets its own; see docs/PLAN.md 9a)
+  scheduleWindowMinutes Int    @default(30) // customers are told planned time ± this
+  scheduleWorkDays      Int[]  @default([1, 2, 3, 4, 5, 6]) // 0 = Sunday … 6 = Saturday
+  scheduleDayStart      String @default("08:00")
+  scheduleDayEnd        String @default("17:00")
+  /// Typical minutes per job type, e.g. {"DELIVERY": 60, "PICKUP": 60}
+  scheduleJobMinutes    Json   @default("{\"DELIVERY\":60,\"TO_STORAGE\":60,\"FROM_STORAGE\":60,\"PICKUP\":60,\"RELOCATION\":60,\"SWAP\":75,\"SERVICE\":45}")
+
+  createdAt  DateTime  @default(now()) @db.Timestamptz
+  updatedAt  DateTime  @updatedAt @db.Timestamptz
+  archivedAt DateTime? @db.Timestamptz
 
   organization       Organization          @relation(fields: [organizationId], references: [id])
   brands             Brand[]
@@ -725,8 +734,10 @@ enum RentalLocation {
 }
 
 enum JobType {
-  DELIVERY
-  PICKUP
+  DELIVERY // yard → job site
+  TO_STORAGE // customer → our yard, box stays full and rented
+  FROM_STORAGE // our yard → customer's new address (or back to the site)
+  PICKUP // customer → yard, rental ends
   RELOCATION // move within a site or between sites
   SWAP // exchange one container for another
   SERVICE // on-site service visit
@@ -734,6 +745,7 @@ enum JobType {
 
 enum JobStatus {
   SCHEDULED
+  EN_ROUTE // driver tapped "On my way"
   COMPLETED
   CANCELLED
 }
@@ -741,25 +753,30 @@ enum JobStatus {
 /// A scheduled delivery, pickup, relocation, swap or service visit.
 /// Completing a job updates the container and writes a ContainerEvent.
 model Job {
-  id                 String    @id @default(uuid(7)) @db.Uuid
-  companyId          String    @db.Uuid
+  id                 String          @id @default(uuid(7)) @db.Uuid
+  companyId          String          @db.Uuid
   type               JobType
-  status             JobStatus @default(SCHEDULED)
-  projectId          String?   @db.Uuid
-  rentalId           String?   @db.Uuid
-  containerId        String?   @db.Uuid
-  fromLocationId     String?   @db.Uuid // yard it leaves from (deliveries)
-  toLocationId       String?   @db.Uuid // yard it returns to (pickups)
-  scheduledDate      DateTime  @db.Date
-  windowStart        DateTime? @db.Time // e.g. 08:00
-  windowEnd          DateTime? @db.Time // e.g. 12:00
-  assignedEmployeeId String?   @db.Uuid
-  completedAt        DateTime? @db.Timestamptz
-  completedByUserId  String?   @db.Uuid
-  notes              String?
-  createdAt          DateTime  @default(now()) @db.Timestamptz
-  updatedAt          DateTime  @updatedAt @db.Timestamptz
-  archivedAt         DateTime? @db.Timestamptz
+  status             JobStatus       @default(SCHEDULED)
+  projectId          String?         @db.Uuid
+  rentalId           String?         @db.Uuid
+  containerId        String?         @db.Uuid
+  fromLocationId     String?         @db.Uuid // yard it leaves from (deliveries)
+  toLocationId       String?         @db.Uuid // yard it returns to (pickups)
+  scheduledDate      DateTime        @db.Date // the day, in the company's time zone
+  plannedTime        String? // planned arrival "HH:MM" (local); empty = any time that day
+  windowMinutes      Int             @default(30) // customer is told planned time ± this
+  durationMinutes    Int             @default(60)
+  stopOrder          Int             @default(0) // order within the day's route
+  deliverTo          RentalLocation? // FROM_STORAGE: new address or back to the site
+  assignedEmployeeId String?         @db.Uuid
+  onMyWayAt          DateTime?       @db.Timestamptz
+  completedAt        DateTime?       @db.Timestamptz
+  completedByUserId  String?         @db.Uuid
+  cancelledAt        DateTime?       @db.Timestamptz
+  notes              String? // instructions for this trip
+  createdAt          DateTime        @default(now()) @db.Timestamptz
+  updatedAt          DateTime        @updatedAt @db.Timestamptz
+  archivedAt         DateTime?       @db.Timestamptz
 
   company          Company          @relation(fields: [companyId], references: [id])
   project          Project?         @relation(fields: [projectId], references: [id])

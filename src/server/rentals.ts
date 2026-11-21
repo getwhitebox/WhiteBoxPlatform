@@ -65,6 +65,7 @@ async function event(
     toLocationId?: string | null;
     notes?: string | null;
     details?: Prisma.InputJsonValue;
+    jobId?: string;
   },
 ) {
   const { date, ...rest } = e;
@@ -89,9 +90,10 @@ async function inspection(
   date: string,
   cleanliness: string | null,
   note: string | null,
+  jobId?: string,
 ) {
   if (!cleanliness) return;
-  await event(db, session, r, { type: "INSPECTED", date, notes: note, details: { cleanliness } });
+  await event(db, session, r, { type: "INSPECTED", date, notes: note, details: { cleanliness }, jobId });
 }
 
 const cleanlinessField = z
@@ -363,100 +365,140 @@ function requireState(
 }
 
 /** Reserved box delivered to the job site. */
+/** Runs inside an existing transaction (also used when a scheduled job is completed). */
+export async function markDeliveredTx(
+  db: Db,
+  session: Session,
+  rentalId: string,
+  input: MoveInput,
+  opts: { jobId?: string } = {},
+) {
+  const r = await loadRental(db, session, rentalId);
+  requireState(r, { status: "RESERVED" }, "Only a reserved box can be marked delivered.");
+  await db.rental.update({ where: { id: r.id }, data: { status: "ACTIVE", location: "SITE", startDate: toDate(input.date) } });
+  await db.container.update({
+    where: { id: r.containerId },
+    data: { status: "ON_RENT", currentProjectId: r.projectId, currentLocationId: null },
+  });
+  await event(db, session, r, {
+    jobId: opts.jobId, type: "DELIVERED", date: input.date, fromStatus: r.container.status, toStatus: "ON_RENT", notes: input.note });
+  await inspection(db, session, r, input.date, input.cleanliness, "Condition at delivery", opts.jobId);
+  if (r.project.status === "QUOTE") await db.project.update({ where: { id: r.projectId }, data: { status: "ACTIVE" } });
+}
+
 export async function markDelivered(session: Session, rentalId: string, input: MoveInput) {
   requirePermission(canEditCustomers(session));
-  return withUser(session.userId, async (db) => {
-    const r = await loadRental(db, session, rentalId);
-    requireState(r, { status: "RESERVED" }, "Only a reserved box can be marked delivered.");
-    await db.rental.update({ where: { id: r.id }, data: { status: "ACTIVE", location: "SITE", startDate: toDate(input.date) } });
-    await db.container.update({
-      where: { id: r.containerId },
-      data: { status: "ON_RENT", currentProjectId: r.projectId, currentLocationId: null },
-    });
-    await event(db, session, r, { type: "DELIVERED", date: input.date, fromStatus: r.container.status, toStatus: "ON_RENT", notes: input.note });
-    await inspection(db, session, r, input.date, input.cleanliness, "Condition at delivery");
-    if (r.project.status === "QUOTE") await db.project.update({ where: { id: r.projectId }, data: { status: "ACTIVE" } });
-  });
+  return withUser(session.userId, (db) => markDeliveredTx(db, session, rentalId, input));
 }
 
 /** Full box brought from the customer to our yard for storage. */
+/** Runs inside an existing transaction (also used when a scheduled job is completed). */
+export async function moveToStorageTx(
+  db: Db,
+  session: Session,
+  rentalId: string,
+  input: MoveInput,
+  opts: { jobId?: string } = {},
+) {
+  const r = await loadRental(db, session, rentalId);
+  requireState(r, { status: "ACTIVE", locations: ["SITE", "NEW_ADDRESS"] }, "Only a box at the customer's address can go to storage.");
+  if (!input.yardId) throw new Error("Choose the storage yard.");
+  await checkYard(db, session, input.yardId);
+  await db.rental.update({
+    where: { id: r.id },
+    data: { location: "STORAGE", storedSince: toDate(input.date), storageLocationId: input.yardId },
+  });
+  await db.container.update({
+    where: { id: r.containerId },
+    data: { status: "IN_STORAGE", currentLocationId: input.yardId, currentProjectId: r.projectId },
+  });
+  await event(db, session, r, {
+    jobId: opts.jobId,
+    type: "RELOCATED",
+    date: input.date,
+    fromStatus: r.container.status,
+    toStatus: "IN_STORAGE",
+    toLocationId: input.yardId,
+    notes: input.note ?? "Moved to storage yard (full).",
+  });
+}
+
 export async function moveToStorage(session: Session, rentalId: string, input: MoveInput) {
   requirePermission(canEditCustomers(session));
-  return withUser(session.userId, async (db) => {
-    const r = await loadRental(db, session, rentalId);
-    requireState(r, { status: "ACTIVE", locations: ["SITE", "NEW_ADDRESS"] }, "Only a box at the customer's address can go to storage.");
-    if (!input.yardId) throw new Error("Choose the storage yard.");
-    await checkYard(db, session, input.yardId);
-    await db.rental.update({
-      where: { id: r.id },
-      data: { location: "STORAGE", storedSince: toDate(input.date), storageLocationId: input.yardId },
-    });
-    await db.container.update({
-      where: { id: r.containerId },
-      data: { status: "IN_STORAGE", currentLocationId: input.yardId, currentProjectId: r.projectId },
-    });
-    await event(db, session, r, {
-      type: "RELOCATED",
-      date: input.date,
-      fromStatus: r.container.status,
-      toStatus: "IN_STORAGE",
-      toLocationId: input.yardId,
-      notes: input.note ?? "Moved to storage yard (full).",
-    });
-  });
+  return withUser(session.userId, (db) => moveToStorageTx(db, session, rentalId, input));
 }
 
 /** Stored box delivered back out: to the new address (moving) or the original site. */
-export async function deliverFromStorage(session: Session, rentalId: string, input: MoveInput) {
-  requirePermission(canEditCustomers(session));
-  return withUser(session.userId, async (db) => {
-    const r = await loadRental(db, session, rentalId);
-    requireState(r, { status: "ACTIVE", locations: ["STORAGE"] }, "Only a box in storage can be delivered from storage.");
-    const to: RentalLocation = input.to ?? "NEW_ADDRESS";
-    if (to === "NEW_ADDRESS" && !r.project.newAddressLine1) {
-      throw new Error("This job site has no new address yet. Add it on the job site first.");
-    }
-    await db.rental.update({ where: { id: r.id }, data: { location: to, storageLocationId: null } });
-    await db.container.update({
-      where: { id: r.containerId },
-      data: { status: "ON_RENT", currentLocationId: null, currentProjectId: r.projectId },
-    });
-    await event(db, session, r, {
-      type: "DELIVERED",
-      date: input.date,
-      fromStatus: "IN_STORAGE",
-      toStatus: "ON_RENT",
-      notes: input.note,
-      details: { from: "STORAGE", to },
-    });
+/** Runs inside an existing transaction (also used when a scheduled job is completed). */
+export async function deliverFromStorageTx(
+  db: Db,
+  session: Session,
+  rentalId: string,
+  input: MoveInput,
+  opts: { jobId?: string } = {},
+) {
+  const r = await loadRental(db, session, rentalId);
+  requireState(r, { status: "ACTIVE", locations: ["STORAGE"] }, "Only a box in storage can be delivered from storage.");
+  const to: RentalLocation = input.to ?? "NEW_ADDRESS";
+  if (to === "NEW_ADDRESS" && !r.project.newAddressLine1) {
+    throw new Error("This job site has no new address yet. Add it on the job site first.");
+  }
+  await db.rental.update({ where: { id: r.id }, data: { location: to, storageLocationId: null } });
+  await db.container.update({
+    where: { id: r.containerId },
+    data: { status: "ON_RENT", currentLocationId: null, currentProjectId: r.projectId },
+  });
+  await event(db, session, r, {
+    jobId: opts.jobId,
+    type: "DELIVERED",
+    date: input.date,
+    fromStatus: "IN_STORAGE",
+    toStatus: "ON_RENT",
+    notes: input.note,
+    details: { from: "STORAGE", to },
   });
 }
 
+export async function deliverFromStorage(session: Session, rentalId: string, input: MoveInput) {
+  requirePermission(canEditCustomers(session));
+  return withUser(session.userId, (db) => deliverFromStorageTx(db, session, rentalId, input));
+}
+
 /** Box picked up and returned to the yard: the rental ends. */
+/** Runs inside an existing transaction (also used when a scheduled job is completed). */
+export async function endRentalTx(
+  db: Db,
+  session: Session,
+  rentalId: string,
+  input: MoveInput,
+  opts: { jobId?: string } = {},
+) {
+  const r = await loadRental(db, session, rentalId);
+  requireState(r, { status: "ACTIVE" }, "Only an active rental can be ended.");
+  const yardId = input.yardId || r.storageLocationId;
+  if (!yardId) throw new Error("Choose the yard the box returns to.");
+  await checkYard(db, session, yardId);
+  await db.rental.update({ where: { id: r.id }, data: { status: "ENDED", endDate: toDate(input.date) } });
+  await db.container.update({
+    where: { id: r.containerId },
+    data: { status: "AVAILABLE", currentLocationId: yardId, currentProjectId: null },
+  });
+  await event(db, session, r, {
+    jobId: opts.jobId,
+    type: "PICKED_UP",
+    date: input.date,
+    fromStatus: r.container.status,
+    toStatus: "AVAILABLE",
+    toLocationId: yardId,
+    notes: input.note,
+    details: { from: r.location },
+  });
+  await inspection(db, session, r, input.date, input.cleanliness, "Condition at pickup", opts.jobId);
+}
+
 export async function endRental(session: Session, rentalId: string, input: MoveInput) {
   requirePermission(canEditCustomers(session));
-  return withUser(session.userId, async (db) => {
-    const r = await loadRental(db, session, rentalId);
-    requireState(r, { status: "ACTIVE" }, "Only an active rental can be ended.");
-    const yardId = input.yardId || r.storageLocationId;
-    if (!yardId) throw new Error("Choose the yard the box returns to.");
-    await checkYard(db, session, yardId);
-    await db.rental.update({ where: { id: r.id }, data: { status: "ENDED", endDate: toDate(input.date) } });
-    await db.container.update({
-      where: { id: r.containerId },
-      data: { status: "AVAILABLE", currentLocationId: yardId, currentProjectId: null },
-    });
-    await event(db, session, r, {
-      type: "PICKED_UP",
-      date: input.date,
-      fromStatus: r.container.status,
-      toStatus: "AVAILABLE",
-      toLocationId: yardId,
-      notes: input.note,
-      details: { from: r.location },
-    });
-    await inspection(db, session, r, input.date, input.cleanliness, "Condition at pickup");
-  });
+  return withUser(session.userId, (db) => endRentalTx(db, session, rentalId, input));
 }
 
 export async function cancelReservation(session: Session, rentalId: string, note: string | null) {
