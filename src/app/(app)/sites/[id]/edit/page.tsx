@@ -47,6 +47,7 @@ export default async function EditJobSitePage({ params }: { params: Promise<{ id
           newPostalCode: site.newPostalCode,
           accessCode: site.accessCode,
           placementInstructions: site.placementInstructions,
+          doorFacing: site.doorFacing,
           siteContactName: site.siteContactName,
           siteContactPhone: site.siteContactPhone,
           startDate: dateValue(site.startDate),

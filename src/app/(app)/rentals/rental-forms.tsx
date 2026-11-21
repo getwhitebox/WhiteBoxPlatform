@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useActionState, useMemo, useState } from "react";
 import { FieldGroup, FormError, SelectField, TextArea, TextField } from "@/components/form-fields";
 import { Badge, btn } from "@/components/ui";
-import { CLEANLINESS_LABELS, ISSUE_SEVERITY_LABELS, ISSUE_TYPE_LABELS } from "@/lib/labels";
+import { CLEANLINESS_LABELS, DOOR_FACING_OPTIONS, ISSUE_SEVERITY_LABELS, ISSUE_TYPE_LABELS } from "@/lib/labels";
 import type { ActionState } from "@/server/forms";
 
 type Action = (prev: ActionState, formData: FormData) => Promise<ActionState>;
@@ -24,12 +24,13 @@ type BoxOption = {
   defaults: { rate: number | null; delivery: number | null; pickup: number | null };
 };
 
-export function AddBoxesForm({ action, boxes, today, cancelHref, placementDefault }: {
+export function AddBoxesForm({ action, boxes, today, cancelHref, placementDefault, doorDefault }: {
   action: Action;
   boxes: BoxOption[];
   today: string;
   cancelHref: string;
   placementDefault: string;
+  doorDefault: string;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const [selected, setSelected] = useState<string[]>([]);
@@ -128,6 +129,7 @@ export function AddBoxesForm({ action, boxes, today, cancelHref, placementDefaul
           ) : (
             <TextField name="plannedStartDate" label="Planned delivery date" type="date" defaultValue={v("plannedStartDate", today)} />
           )}
+          <SelectField name="doorFacing" label="Doors facing" defaultValue={v("doorFacing", doorDefault)} emptyLabel="— Ask the customer —" options={DOOR_FACING_OPTIONS} />
           <TextArea className="sm:col-span-2" name="placementNotes" label="Placement notes for this box (optional)" defaultValue={v("placementNotes", placementDefault)} rows={2} />
         </div>
       </FieldGroup>
@@ -209,6 +211,7 @@ export function TermsForm({ action, initial }: { action: Action; initial: Record
         <TextField name="deliveryFee" label="Delivery fee ($)" inputMode="numeric" defaultValue={v("deliveryFee")} />
         <TextField name="pickupFee" label="Pickup fee ($)" inputMode="numeric" defaultValue={v("pickupFee")} />
         <TextField className="sm:col-span-2" name="plannedEndDate" label="Expected end date" type="date" defaultValue={v("plannedEndDate")} />
+        <SelectField className="sm:col-span-2" name="doorFacing" label="Doors facing" defaultValue={v("doorFacing")} emptyLabel="— Not set —" options={DOOR_FACING_OPTIONS} />
         <TextArea className="sm:col-span-4" name="placementNotes" label="Placement notes" rows={2} defaultValue={v("placementNotes")} />
         <TextArea className="sm:col-span-4" name="notes" label="Notes" rows={2} defaultValue={v("notes")} />
         <div className="flex items-center gap-3 sm:col-span-4">

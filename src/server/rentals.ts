@@ -255,6 +255,7 @@ export const newRentalSchema = z
     pickupFee: money,
     plannedStartDate: optionalDate,
     placementNotes: optionalText(1000),
+    doorFacing: z.enum(["TOWARD_HOUSE", "TOWARD_STREET", "OTHER", ""]).optional().transform((v) => v || null),
     alreadyDelivered: z
       .string()
       .optional()
@@ -301,6 +302,7 @@ export async function createRentals(session: Session, projectId: string, input: 
           deliveryFeeCents: input.deliveryFee,
           pickupFeeCents: input.pickupFee,
           placementNotes: input.placementNotes,
+          doorFacing: input.doorFacing ?? site.doorFacing,
         },
       });
       const r = { id: rental.id, companyId: rental.companyId, containerId, projectId };
@@ -484,6 +486,7 @@ export const termsSchema = z.object({
   pickupFee: money,
   plannedEndDate: optionalDate,
   placementNotes: optionalText(1000),
+  doorFacing: z.enum(["TOWARD_HOUSE", "TOWARD_STREET", "OTHER", ""]).optional().transform((v) => v || null),
   notes: optionalText(5000),
 });
 
@@ -500,6 +503,7 @@ export async function updateTerms(session: Session, rentalId: string, input: z.i
         pickupFeeCents: input.pickupFee,
         plannedEndDate: input.plannedEndDate,
         placementNotes: input.placementNotes,
+        doorFacing: input.doorFacing,
         notes: input.notes,
       },
     });

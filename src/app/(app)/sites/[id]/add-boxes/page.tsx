@@ -26,6 +26,7 @@ export default async function AddBoxesPage({ params }: { params: Promise<{ id: s
         today={todayIn(session.company.timeZone)}
         cancelHref={`/sites/${id}`}
         placementDefault={site.placementInstructions ?? ""}
+        doorDefault={site.doorFacing ?? ""}
         boxes={containers.map((c) => ({
           id: c.id,
           unitNumber: c.unitNumber,

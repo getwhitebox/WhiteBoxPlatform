@@ -34,11 +34,13 @@ async function main() {
   if (box.status !== "AVAILABLE") await changeStatus(session, box.id, { toStatus: "AVAILABLE", note: "Rental smoke test" });
 
   const cust = await createCustomer(session, customerSchema.parse({ businessName: "TEST – Rental smoke" }));
-  const site = await createJobSite(session, cust.id, jobSiteSchema.parse({ name: "1 Smoke St", status: "QUOTE", newAddressLine1: "9 New Home Rd" }));
+  const site = await createJobSite(session, cust.id, jobSiteSchema.parse({ name: "1 Smoke St", status: "QUOTE", newAddressLine1: "9 New Home Rd", doorFacing: "TOWARD_STREET" }));
 
   const [rentalId] = await createRentals(session, site.id, newRentalSchema.parse({
     containerIds: [box.id], rate: "$185", ratePeriod: "MONTHLY", deliveryFee: "75", pickupFee: "75",
   }));
+  const firstRental = await owner.rental.findUniqueOrThrow({ where: { id: rentalId } });
+  ok("box inherits the job site door direction", firstRental.doorFacing === "TOWARD_STREET");
   let c = await owner.container.findUniqueOrThrow({ where: { id: box.id } });
   ok("reserving sets box to Reserved", c.status === "RESERVED");
   const s1 = await owner.project.findUniqueOrThrow({ where: { id: site.id } });

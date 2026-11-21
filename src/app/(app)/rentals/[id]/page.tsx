@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { formatAddress, formatDate, formatDateTime } from "@/lib/format";
-import { CLEANLINESS_LABELS, CONTAINER_STATUS_LABELS, EVENT_LABELS, daysSince, formatRate, rentalStage, type Cleanliness } from "@/lib/labels";
+import { CLEANLINESS_LABELS, CONTAINER_STATUS_LABELS, DOOR_FACING_LABELS, EVENT_LABELS, daysSince, formatRate, rentalStage, type Cleanliness } from "@/lib/labels";
 import { getRental, getYards, todayIn } from "@/server/rentals";
 import { canEditCustomers } from "@/server/permissions";
 import { Badge, Card, Details, EmptyState, PageHeader } from "@/components/ui";
@@ -66,6 +66,7 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
             ["Price", formatRate(r.rateCents, r.ratePeriod)],
             ["Delivery / pickup fees", [money(r.deliveryFeeCents), money(r.pickupFeeCents)].filter(Boolean).join(" / ")],
             ["Expected end", formatDate(r.plannedEndDate)],
+            ["Doors facing", r.doorFacing ? <strong key="d">{DOOR_FACING_LABELS[r.doorFacing]}</strong> : "Not set"],
             ["Placement", r.placementNotes],
             ["Notes", r.notes],
           ]}
@@ -81,6 +82,7 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
                 pickupFee: dollars(r.pickupFeeCents),
                 plannedEndDate: r.plannedEndDate ? r.plannedEndDate.toISOString().slice(0, 10) : "",
                 placementNotes: r.placementNotes ?? "",
+                doorFacing: r.doorFacing ?? "",
                 notes: r.notes ?? "",
               }}
             />

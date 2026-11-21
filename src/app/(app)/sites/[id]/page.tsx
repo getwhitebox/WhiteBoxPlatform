@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { formatAddress, formatDate } from "@/lib/format";
-import { formatRate, rentalStage } from "@/lib/labels";
+import { DOOR_FACING_LABELS, formatRate, rentalStage } from "@/lib/labels";
 import { getJobSite, JOB_SITE_STATUS_LABELS } from "@/server/job-sites";
 import { canEditCustomers } from "@/server/permissions";
 import { Badge, btn, Card, Details, EmptyState, PageHeader } from "@/components/ui";
@@ -87,6 +87,7 @@ export default async function JobSitePage({ params }: { params: Promise<{ id: st
       <Card title="For the driver">
         <Details
           items={[
+            ["Doors facing", site.doorFacing ? <strong key="d">{DOOR_FACING_LABELS[site.doorFacing]}</strong> : "Not set – ask the customer"],
             ["Gate / access code", site.accessCode],
             ["Site contact", [site.siteContactName, site.siteContactPhone].filter(Boolean).join(" · ")],
             ["Placement instructions", site.placementInstructions && <span className="whitespace-pre-wrap">{site.placementInstructions}</span>],
@@ -126,6 +127,7 @@ export default async function JobSitePage({ params }: { params: Promise<{ id: st
                           ? `${formatDate(r.startDate)}${r.endDate ? ` – ${formatDate(r.endDate)}` : ""}`
                           : ""}
                   </span>
+                  {r.doorFacing && <span className="text-xs text-zinc-600 dark:text-zinc-400">Doors {DOOR_FACING_LABELS[r.doorFacing].toLowerCase()}</span>}
                   <span className="tabular-nums text-zinc-700 dark:text-zinc-300">{formatRate(r.rateCents, r.ratePeriod)}</span>
                 </Link>
               </li>

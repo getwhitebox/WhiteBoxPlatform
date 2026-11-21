@@ -124,7 +124,14 @@ export const RENTAL_LOCATION_LABELS = {
   NEW_ADDRESS: "At new address",
 } as const;
 
-export const RATE_PERIOD_LABELS = { MONTHLY: "/mo", WEEKLY: "/wk", DAILY: "/day" } as const;
+export const DOOR_FACING_LABELS = {
+  TOWARD_HOUSE: "Toward the house",
+  TOWARD_STREET: "Toward the street",
+  OTHER: "Other (see placement notes)",
+} as const;
+export const DOOR_FACING_OPTIONS = Object.entries(DOOR_FACING_LABELS).map(([value, label]) => ({ value, label }));
+
+export const RATE_PERIOD_LABELS ={ MONTHLY: "/mo", WEEKLY: "/wk", DAILY: "/day" } as const;
 
 /** "$185.00/mo" */
 export function formatRate(cents: number, period: keyof typeof RATE_PERIOD_LABELS) {

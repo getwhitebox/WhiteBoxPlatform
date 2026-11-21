@@ -350,6 +350,7 @@ model Project {
   // For drivers
   accessCode            String? // gate or lockbox code
   placementInstructions String? // e.g. "Left side of driveway, doors facing street"
+  doorFacing            DoorFacing? // default for boxes on this site
   siteContactName       String?
   siteContactPhone      String?
   siteContactId         String?       @db.Uuid
@@ -686,6 +687,7 @@ model Rental {
   deliveryFeeCents  Int?
   pickupFeeCents    Int?
   placementNotes    String? // e.g. "Left side of driveway, doors facing street"
+  doorFacing        DoorFacing?
   notes             String?
   /// Where the box is during an active rental: at the job site, in our yard
   /// (full, stored), or delivered to the customer's new address.
@@ -707,6 +709,13 @@ model Rental {
   @@index([projectId])
   @@index([containerId])
   @@map("rentals")
+}
+
+/// Which way the container doors should face when placed.
+enum DoorFacing {
+  TOWARD_HOUSE
+  TOWARD_STREET
+  OTHER // see the placement notes
 }
 
 enum RentalLocation {

@@ -5,6 +5,7 @@ import { useActionState, useRef } from "react";
 import { FieldGroup, FormError, SelectField, TextArea, TextField } from "@/components/form-fields";
 import { btn } from "@/components/ui";
 import type { ActionState } from "@/server/forms";
+import { DOOR_FACING_OPTIONS } from "@/lib/labels";
 
 type Values = Partial<Record<string, string | null>>;
 type Address = { line1: string; line2: string; city: string; state: string; postalCode: string };
@@ -104,7 +105,7 @@ export function JobSiteForm({ action, initial, customerAddress, cancelHref, subm
       <FieldGroup title="For the driver">
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField name="accessCode" label="Gate / access code" defaultValue={v("accessCode")} />
-          <div className="hidden sm:block" />
+          <SelectField name="doorFacing" label="Doors facing" defaultValue={v("doorFacing")} emptyLabel="— Ask the customer —" options={DOOR_FACING_OPTIONS} />
           <TextField name="siteContactName" label="Site contact name" defaultValue={v("siteContactName")} />
           <TextField name="siteContactPhone" label="Site contact phone" type="tel" inputMode="tel" defaultValue={v("siteContactPhone")} />
           <TextArea
