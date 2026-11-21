@@ -326,6 +326,49 @@ describe("2. Company walls", () => {
   });
 });
 
+describe("2b. Rentals", () => {
+  test("a box can't be on two open rentals at once", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAsOwner();
+      const [cust] = await q<{ id: string }>(
+        `INSERT INTO customers (id, "companyId", "displayName", "updatedAt") VALUES (gen_random_uuid(), $1, 'T', now()) RETURNING id`,
+        [w.companyA2],
+      );
+      const [site] = await q<{ id: string }>(
+        `INSERT INTO projects (id, "companyId", "customerId", name, "updatedAt") VALUES (gen_random_uuid(), $1, $2, 'S', now()) RETURNING id`,
+        [w.companyA2, cust.id],
+      );
+      const rent = `INSERT INTO rentals (id, "companyId", "projectId", "containerId", status, "rateCents", "updatedAt")
+                    VALUES (gen_random_uuid(), $1, $2, $3, 'RESERVED', 18500, now())`;
+      await q(rent, [w.companyA2, site.id, w.containerA2]);
+      await expectRefused(rent, [w.companyA2, site.id, w.containerA2], /rentals_one_open_rental_per_container|duplicate key/);
+    });
+  });
+
+  test("staff cannot create a rental in another company", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAsOwner();
+      const [cust] = await q<{ id: string }>(
+        `INSERT INTO customers (id, "companyId", "displayName", "updatedAt") VALUES (gen_random_uuid(), $1, 'T', now()) RETURNING id`,
+        [w.companyB],
+      );
+      const [site] = await q<{ id: string }>(
+        `INSERT INTO projects (id, "companyId", "customerId", name, "updatedAt") VALUES (gen_random_uuid(), $1, $2, 'S', now()) RETURNING id`,
+        [w.companyB, cust.id],
+      );
+      await actAs(w.users.staffA);
+      await expectRefused(
+        `INSERT INTO rentals (id, "companyId", "projectId", "containerId", status, "rateCents", "updatedAt")
+         VALUES (gen_random_uuid(), $1, $2, $3, 'RESERVED', 18500, now())`,
+        [w.companyB, site.id, w.containerB],
+        /row-level security/,
+      );
+    });
+  });
+});
+
 describe("3. Nothing is ever deleted", () => {
   test("the app cannot delete records (archive instead)", async () => {
     await inRollback(async () => {

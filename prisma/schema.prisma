@@ -146,6 +146,7 @@ model Location {
   eventsTo           ContainerEvent[] @relation("EventToLocation")
   jobsFrom           Job[]            @relation("JobFromLocation")
   jobsTo             Job[]            @relation("JobToLocation")
+  storedRentals      Rental[]         @relation("RentalStorageLocation")
 
   @@index([companyId])
   @@map("locations")
@@ -387,6 +388,8 @@ model ContainerType {
   heightFt                Decimal   @db.Decimal(5, 2)
   description             String?
   defaultMonthlyRateCents Int?
+  defaultDeliveryFeeCents Int?
+  defaultPickupFeeCents   Int?
   isActive                Boolean   @default(true)
   createdAt               DateTime  @default(now()) @db.Timestamptz
   updatedAt               DateTime  @updatedAt @db.Timestamptz
@@ -669,27 +672,33 @@ enum RatePeriod {
 /// Adding a container to an existing project = a new Rental.
 /// Removing one = ending that Rental.
 model Rental {
-  id               String       @id @default(uuid(7)) @db.Uuid
-  companyId        String       @db.Uuid
-  projectId        String       @db.Uuid
-  containerId      String       @db.Uuid
-  status           RentalStatus @default(RESERVED)
-  plannedStartDate DateTime?    @db.Date
-  plannedEndDate   DateTime?    @db.Date
-  startDate        DateTime?    @db.Date // actual on-rent date (delivered)
-  endDate          DateTime?    @db.Date // actual off-rent date (picked up)
-  rateCents        Int // e.g. 18500 = $185.00
-  ratePeriod       RatePeriod   @default(MONTHLY)
-  deliveryFeeCents Int?
-  pickupFeeCents   Int?
-  placementNotes   String? // e.g. "Left side of driveway, doors facing street"
-  notes            String?
-  createdAt        DateTime     @default(now()) @db.Timestamptz
-  updatedAt        DateTime     @updatedAt @db.Timestamptz
-  archivedAt       DateTime?    @db.Timestamptz
+  id                String         @id @default(uuid(7)) @db.Uuid
+  companyId         String         @db.Uuid
+  projectId         String         @db.Uuid
+  containerId       String         @db.Uuid
+  status            RentalStatus   @default(RESERVED)
+  plannedStartDate  DateTime?      @db.Date
+  plannedEndDate    DateTime?      @db.Date
+  startDate         DateTime?      @db.Date // actual on-rent date (delivered)
+  endDate           DateTime?      @db.Date // actual off-rent date (picked up)
+  rateCents         Int // e.g. 18500 = $185.00
+  ratePeriod        RatePeriod     @default(MONTHLY)
+  deliveryFeeCents  Int?
+  pickupFeeCents    Int?
+  placementNotes    String? // e.g. "Left side of driveway, doors facing street"
+  notes             String?
+  /// Where the box is during an active rental: at the job site, in our yard
+  /// (full, stored), or delivered to the customer's new address.
+  location          RentalLocation @default(SITE)
+  storedSince       DateTime?      @db.Date // when it last went into the storage yard
+  storageLocationId String?        @db.Uuid // which yard it's stored in
+  createdAt         DateTime       @default(now()) @db.Timestamptz
+  updatedAt         DateTime       @updatedAt @db.Timestamptz
+  archivedAt        DateTime?      @db.Timestamptz
 
   company         Company          @relation(fields: [companyId], references: [id])
   project         Project          @relation(fields: [projectId], references: [id])
+  storageLocation Location?        @relation("RentalStorageLocation", fields: [storageLocationId], references: [id])
   container       Container        @relation(fields: [containerId], references: [id])
   jobs            Job[]
   containerEvents ContainerEvent[]
@@ -698,6 +707,12 @@ model Rental {
   @@index([projectId])
   @@index([containerId])
   @@map("rentals")
+}
+
+enum RentalLocation {
+  SITE // at the job site's delivery address
+  STORAGE // full, stored at one of our yards
+  NEW_ADDRESS // delivered to the customer's new address (moving)
 }
 
 enum JobType {
