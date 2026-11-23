@@ -19,6 +19,7 @@ import { audit } from "@/server/audit";
 import { optionalDate, optionalText } from "@/server/forms";
 import { canEditCustomers, requirePermission } from "@/server/permissions";
 import type { ContainerEventType, ContainerStatus, Prisma, RentalLocation } from "@/generated/prisma/client";
+import { chargeFirstInvoice, removeUnpaidCharges, startBillingCycle } from "@/server/billing";
 
 export const OPEN_STATUSES = ["RESERVED", "ACTIVE"] as const;
 
@@ -285,6 +286,7 @@ export async function createRentals(session: Session, projectId: string, input: 
     for (const containerId of input.containerIds) {
       const c = await db.container.findFirst({
         where: { id: containerId, companyId: session.company.id, archivedAt: null },
+        include: { containerType: { select: { defaultRedeliveryFeeCents: true } } },
       });
       if (!c) throw new Error("A chosen box was not found.");
       if (c.status !== "AVAILABLE") throw new Error(`${c.unitNumber} is no longer available (it's ${c.status.toLowerCase().replace("_", " ")}).`);
@@ -303,6 +305,9 @@ export async function createRentals(session: Session, projectId: string, input: 
           ratePeriod: input.ratePeriod,
           deliveryFeeCents: input.deliveryFee,
           pickupFeeCents: input.pickupFee,
+          redeliveryFeeCents: c.containerType?.defaultRedeliveryFeeCents ?? null,
+          // Existing rentals entered here are still billed elsewhere (e.g. Square).
+          autoBill: !delivered,
           placementNotes: input.placementNotes,
           doorFacing: input.doorFacing ?? site.doorFacing,
         },
@@ -383,6 +388,10 @@ export async function markDeliveredTx(
   await event(db, session, r, {
     jobId: opts.jobId, type: "DELIVERED", date: input.date, fromStatus: r.container.status, toStatus: "ON_RENT", notes: input.note });
   await inspection(db, session, r, input.date, input.cleanliness, "Condition at delivery", opts.jobId);
+  // Billing: make sure the first invoice exists, then start the monthly cycle
+  // from the actual delivery date.
+  await chargeFirstInvoice(db, session.company.id, r.id, input.date, todayIn(session.company.timeZone), { jobId: opts.jobId, userId: session.userId });
+  await startBillingCycle(db, session.company.id, r.id, input.date);
   if (r.project.status === "QUOTE") await db.project.update({ where: { id: r.projectId }, data: { status: "ACTIVE" } });
 }
 
@@ -508,6 +517,7 @@ export async function cancelReservation(session: Session, rentalId: string, note
     requireState(r, { status: "RESERVED" }, "Only a reservation can be cancelled. For a delivered box, use Pick up.");
     await db.rental.update({ where: { id: r.id }, data: { status: "CANCELLED" } });
     await db.container.update({ where: { id: r.containerId }, data: { status: "AVAILABLE" } });
+    await removeUnpaidCharges(db, session.company.id, { rentalId: r.id });
     await event(db, session, r, {
       type: "STATUS_CHANGED",
       date: todayIn(session.company.timeZone),
@@ -566,6 +576,7 @@ export const containerTypeSchema = z.object({
   monthlyRate: money,
   deliveryFee: money,
   pickupFee: money,
+  redeliveryFee: money,
 });
 
 export async function listContainerTypes(session: Session) {
@@ -594,6 +605,7 @@ export async function saveContainerType(
       defaultMonthlyRateCents: input.monthlyRate,
       defaultDeliveryFeeCents: input.deliveryFee,
       defaultPickupFeeCents: input.pickupFee,
+      defaultRedeliveryFeeCents: input.redeliveryFee,
     };
     if (id) {
       const before = await db.containerType.findFirst({ where: { id, companyId: session.company.id } });

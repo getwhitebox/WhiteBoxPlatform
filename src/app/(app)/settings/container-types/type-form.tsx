@@ -20,9 +20,17 @@ export function ContainerTypeForm({ action, initial, submitLabel }: {
       <TextField name="lengthFt" label="Length (ft)" inputMode="numeric" defaultValue={v("lengthFt")} error={err("lengthFt")} />
       <TextField name="widthFt" label="Width (ft)" inputMode="numeric" defaultValue={v("widthFt")} error={err("widthFt")} />
       <TextField name="heightFt" label="Height (ft)" inputMode="numeric" defaultValue={v("heightFt")} error={err("heightFt")} />
-      <TextField className="sm:col-span-2" name="monthlyRate" label="Monthly rate ($)" inputMode="numeric" defaultValue={v("monthlyRate")} error={err("monthlyRate")} />
-      <TextField className="sm:col-span-2" name="deliveryFee" label="Delivery fee ($)" inputMode="numeric" defaultValue={v("deliveryFee")} error={err("deliveryFee")} />
-      <TextField className="sm:col-span-2" name="pickupFee" label="Pickup fee ($)" inputMode="numeric" defaultValue={v("pickupFee")} error={err("pickupFee")} />
+      <TextField className="sm:col-span-3" name="monthlyRate" label="Monthly rate ($)" inputMode="numeric" defaultValue={v("monthlyRate")} error={err("monthlyRate")} />
+      <TextField className="sm:col-span-3" name="deliveryFee" label="Delivery fee ($)" inputMode="numeric" defaultValue={v("deliveryFee")} error={err("deliveryFee")} />
+      <TextField className="sm:col-span-3" name="pickupFee" label="Pickup fee ($)" inputMode="numeric" defaultValue={v("pickupFee")} error={err("pickupFee")} />
+      <TextField
+        className="sm:col-span-3"
+        name="redeliveryFee"
+        label="Redelivery fee ($) – yard to new address"
+        inputMode="numeric"
+        defaultValue={v("redeliveryFee")}
+        error={err("redeliveryFee")}
+      />
       <div className="flex flex-wrap items-center gap-3 sm:col-span-6">
         <button type="submit" disabled={pending} className={btn.primary}>
           {pending ? "Saving…" : submitLabel}

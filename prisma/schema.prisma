@@ -78,6 +78,21 @@ model Company {
   reminderReplyTo String? // where customer replies go, e.g. the office email
   reminderPhone   String? // phone number shown in reminders
 
+  // Invoicing (see docs/PLAN.md 9 – Invoicing)
+  invoicePrefix     String  @default("INV-")
+  nextInvoiceNumber Int     @default(1001)
+  billingAutoCreate Boolean @default(true) // daily run creates monthly rent invoices
+  billingDaysBefore Int     @default(7) // create a monthly invoice this many days before it's due
+  billingAutoSend   Boolean @default(false) // email invoices to customers as soon as they're created
+  /// Wording of the first invoice's single line (delivery + first period, billed as a service)
+  firstInvoiceLabel String  @default("Delivery and first month of storage service")
+  taxRateBps        Int     @default(0) // sales tax in hundredths of a percent: 0 = none, 675 = 6.75%
+  taxRentals        Boolean @default(false) // apply the tax to rental lines (months 2 onward)
+  taxServices       Boolean @default(false) // apply the tax to service lines (delivery, first month, fees)
+  payByCard         Boolean @default(true)
+  payByBank         Boolean @default(true)
+  invoiceFooter     String? // printed at the bottom of every invoice
+
   createdAt  DateTime  @default(now()) @db.Timestamptz
   updatedAt  DateTime  @updatedAt @db.Timestamptz
   archivedAt DateTime? @db.Timestamptz
@@ -97,6 +112,9 @@ model Company {
   containerIssues    ContainerIssue[]
   scheduleOverrides  ScheduleOverride[]
   notifications      Notification[]
+  invoices           Invoice[]
+  invoiceLines       InvoiceLine[]
+  payments           Payment[]
   issuePhotos        ContainerIssuePhoto[]
   maintenance        MaintenanceRecord[]
   rentals            Rental[]
@@ -306,6 +324,7 @@ model Customer {
   category CustomerCategory? @relation(fields: [categoryId], references: [id])
   contacts CustomerContact[]
   projects Project[]
+  invoices Invoice[]
 
   @@index([companyId])
   @@index([companyId, displayName])
@@ -385,6 +404,7 @@ model Project {
   siteContact      CustomerContact? @relation(fields: [siteContactId], references: [id])
   rentals          Rental[]
   jobs             Job[]
+  invoices         Invoice[]
   containersOnSite Container[]
   containerEvents  ContainerEvent[]
   containerIssues  ContainerIssue[]
@@ -400,20 +420,21 @@ model Project {
 
 /// A size or kind of container, e.g. 8' x 8' x 16'.
 model ContainerType {
-  id                      String    @id @default(uuid(7)) @db.Uuid
-  companyId               String    @db.Uuid
-  name                    String // e.g. "16 ft Standard"
-  lengthFt                Decimal   @db.Decimal(5, 2)
-  widthFt                 Decimal   @db.Decimal(5, 2)
-  heightFt                Decimal   @db.Decimal(5, 2)
-  description             String?
-  defaultMonthlyRateCents Int?
-  defaultDeliveryFeeCents Int?
-  defaultPickupFeeCents   Int?
-  isActive                Boolean   @default(true)
-  createdAt               DateTime  @default(now()) @db.Timestamptz
-  updatedAt               DateTime  @updatedAt @db.Timestamptz
-  archivedAt              DateTime? @db.Timestamptz
+  id                        String    @id @default(uuid(7)) @db.Uuid
+  companyId                 String    @db.Uuid
+  name                      String // e.g. "16 ft Standard"
+  lengthFt                  Decimal   @db.Decimal(5, 2)
+  widthFt                   Decimal   @db.Decimal(5, 2)
+  heightFt                  Decimal   @db.Decimal(5, 2)
+  description               String?
+  defaultMonthlyRateCents   Int?
+  defaultDeliveryFeeCents   Int?
+  defaultPickupFeeCents     Int?
+  defaultRedeliveryFeeCents Int? // yard → customer's new address
+  isActive                  Boolean   @default(true)
+  createdAt                 DateTime  @default(now()) @db.Timestamptz
+  updatedAt                 DateTime  @updatedAt @db.Timestamptz
+  archivedAt                DateTime? @db.Timestamptz
 
   company    Company     @relation(fields: [companyId], references: [id])
   containers Container[]
@@ -692,30 +713,35 @@ enum RatePeriod {
 /// Adding a container to an existing project = a new Rental.
 /// Removing one = ending that Rental.
 model Rental {
-  id                String         @id @default(uuid(7)) @db.Uuid
-  companyId         String         @db.Uuid
-  projectId         String         @db.Uuid
-  containerId       String         @db.Uuid
-  status            RentalStatus   @default(RESERVED)
-  plannedStartDate  DateTime?      @db.Date
-  plannedEndDate    DateTime?      @db.Date
-  startDate         DateTime?      @db.Date // actual on-rent date (delivered)
-  endDate           DateTime?      @db.Date // actual off-rent date (picked up)
-  rateCents         Int // e.g. 18500 = $185.00
-  ratePeriod        RatePeriod     @default(MONTHLY)
-  deliveryFeeCents  Int?
-  pickupFeeCents    Int?
-  placementNotes    String? // e.g. "Left side of driveway, doors facing street"
-  doorFacing        DoorFacing?
-  notes             String?
+  id                 String         @id @default(uuid(7)) @db.Uuid
+  companyId          String         @db.Uuid
+  projectId          String         @db.Uuid
+  containerId        String         @db.Uuid
+  status             RentalStatus   @default(RESERVED)
+  plannedStartDate   DateTime?      @db.Date
+  plannedEndDate     DateTime?      @db.Date
+  startDate          DateTime?      @db.Date // actual on-rent date (delivered)
+  endDate            DateTime?      @db.Date // actual off-rent date (picked up)
+  rateCents          Int // e.g. 18500 = $185.00
+  ratePeriod         RatePeriod     @default(MONTHLY)
+  deliveryFeeCents   Int?
+  pickupFeeCents     Int?
+  redeliveryFeeCents Int? // charged when delivered from our yard to the new address
+  /// Billing: true = this platform creates the invoices. Rentals entered as
+  /// "already delivered" start with false (still billed elsewhere, e.g. Square).
+  autoBill           Boolean        @default(true)
+  nextBillDate       DateTime?      @db.Date // start of the next period to invoice
+  placementNotes     String? // e.g. "Left side of driveway, doors facing street"
+  doorFacing         DoorFacing?
+  notes              String?
   /// Where the box is during an active rental: at the job site, in our yard
   /// (full, stored), or delivered to the customer's new address.
-  location          RentalLocation @default(SITE)
-  storedSince       DateTime?      @db.Date // when it last went into the storage yard
-  storageLocationId String?        @db.Uuid // which yard it's stored in
-  createdAt         DateTime       @default(now()) @db.Timestamptz
-  updatedAt         DateTime       @updatedAt @db.Timestamptz
-  archivedAt        DateTime?      @db.Timestamptz
+  location           RentalLocation @default(SITE)
+  storedSince        DateTime?      @db.Date // when it last went into the storage yard
+  storageLocationId  String?        @db.Uuid // which yard it's stored in
+  createdAt          DateTime       @default(now()) @db.Timestamptz
+  updatedAt          DateTime       @updatedAt @db.Timestamptz
+  archivedAt         DateTime?      @db.Timestamptz
 
   company         Company          @relation(fields: [companyId], references: [id])
   project         Project          @relation(fields: [projectId], references: [id])
@@ -723,6 +749,7 @@ model Rental {
   container       Container        @relation(fields: [containerId], references: [id])
   jobs            Job[]
   containerEvents ContainerEvent[]
+  invoiceLines    InvoiceLine[]
 
   @@index([companyId, status])
   @@index([projectId])
@@ -798,6 +825,138 @@ model Notification {
   @@map("notifications")
 }
 
+// =============================================================================
+// Invoicing and payments (Phase 8). See docs/PLAN.md 9 – Invoicing.
+// =============================================================================
+
+enum InvoiceStatus {
+  OPEN // waiting for payment (overdue = OPEN and past the due date)
+  PAID
+  VOID // cancelled; kept for the record
+}
+
+enum InvoiceLineKind {
+  FIRST_SERVICE // delivery + first period, one service line
+  RENT // a later period (month 2 onward)
+  DELIVERY
+  REDELIVERY // our yard → customer's new address
+  PICKUP
+  CLEANING
+  DAMAGE
+  OTHER
+}
+
+/// How a line is treated for sales tax (each company sets which are taxed).
+enum TaxCategory {
+  SERVICE
+  RENTAL
+}
+
+enum PaymentMethod {
+  CARD
+  BANK // ACH bank payment
+  CASH
+  CHECK
+  SQUARE // paid through Square while running alongside it
+  OTHER
+}
+
+model Invoice {
+  id                   String         @id @default(uuid(7)) @db.Uuid
+  companyId            String         @db.Uuid
+  customerId           String         @db.Uuid
+  projectId            String?        @db.Uuid
+  number               String // e.g. "INV-1001", unique within the company
+  status               InvoiceStatus  @default(OPEN)
+  issueDate            DateTime       @db.Date
+  dueDate              DateTime       @db.Date
+  subtotalCents        Int            @default(0)
+  taxCents             Int            @default(0)
+  totalCents           Int            @default(0)
+  paidCents            Int            @default(0)
+  /// Secret part of the customer's "view and pay" link (/pay/<token>)
+  payToken             String         @unique
+  sentAt               DateTime?      @db.Timestamptz
+  sentTo               String?
+  paidAt               DateTime?      @db.Timestamptz
+  /// A bank (ACH) payment was started and is still clearing (takes a few days)
+  paymentPendingAt     DateTime?      @db.Timestamptz
+  paymentPendingMethod PaymentMethod?
+  voidedAt             DateTime?      @db.Timestamptz
+  voidReason           String?
+  notes                String? // shown to the customer
+  createdByUserId      String?        @db.Uuid // empty = created automatically
+  createdAt            DateTime       @default(now()) @db.Timestamptz
+  updatedAt            DateTime       @updatedAt @db.Timestamptz
+
+  company  Company       @relation(fields: [companyId], references: [id])
+  customer Customer      @relation(fields: [customerId], references: [id])
+  project  Project?      @relation(fields: [projectId], references: [id])
+  lines    InvoiceLine[]
+  payments Payment[]
+
+  @@unique([companyId, number])
+  @@index([companyId, status, dueDate])
+  @@index([customerId])
+  @@index([projectId])
+  @@map("invoices")
+}
+
+model InvoiceLine {
+  id          String          @id @default(uuid(7)) @db.Uuid
+  companyId   String          @db.Uuid
+  invoiceId   String          @db.Uuid
+  rentalId    String?         @db.Uuid
+  jobId       String?         @db.Uuid
+  kind        InvoiceLineKind
+  description String
+  quantity    Int             @default(1)
+  unitCents   Int
+  amountCents Int
+  taxCategory TaxCategory     @default(SERVICE)
+  periodStart DateTime?       @db.Date
+  periodEnd   DateTime?       @db.Date // last day covered
+  /// Stops the same charge being billed twice, e.g. "rent:<rental>:2026-12-14".
+  /// Unique among lines that aren't voided.
+  billingKey  String?
+  sortOrder   Int             @default(0)
+  voidedAt    DateTime?       @db.Timestamptz
+  createdAt   DateTime        @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id])
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+  rental  Rental? @relation(fields: [rentalId], references: [id])
+  job     Job?    @relation(fields: [jobId], references: [id])
+
+  @@index([invoiceId])
+  @@index([rentalId])
+  @@index([jobId])
+  @@map("invoice_lines")
+}
+
+/// Money received. Add-only: corrections are made with new records, never edits.
+model Payment {
+  id               String        @id @default(uuid(7)) @db.Uuid
+  companyId        String        @db.Uuid
+  invoiceId        String        @db.Uuid
+  amountCents      Int
+  method           PaymentMethod
+  provider         String? // e.g. "stripe"; empty = recorded by hand
+  providerRef      String? // the payment's id at the provider
+  receivedAt       DateTime      @db.Timestamptz
+  recordedByUserId String?       @db.Uuid // empty = recorded automatically
+  note             String?
+  createdAt        DateTime      @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id])
+  invoice Invoice @relation(fields: [invoiceId], references: [id])
+
+  @@unique([provider, providerRef])
+  @@index([invoiceId])
+  @@index([companyId, receivedAt])
+  @@map("payments")
+}
+
 enum JobType {
   DELIVERY // yard → job site
   TO_STORAGE // customer → our yard, box stays full and rented
@@ -853,6 +1012,7 @@ model Job {
   completedBy      User?            @relation("JobCompletedBy", fields: [completedByUserId], references: [id])
   containerEvents  ContainerEvent[]
   notifications    Notification[]
+  invoiceLines     InvoiceLine[]
 
   @@index([companyId, scheduledDate])
   @@index([rentalId])

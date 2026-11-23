@@ -33,6 +33,7 @@ export default async function ContainerTypesPage() {
               monthlyRate: dollars(t.defaultMonthlyRateCents),
               deliveryFee: dollars(t.defaultDeliveryFeeCents),
               pickupFee: dollars(t.defaultPickupFeeCents),
+              redeliveryFee: dollars(t.defaultRedeliveryFeeCents),
             }}
           />
         </Card>

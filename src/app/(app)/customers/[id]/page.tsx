@@ -2,7 +2,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
-import { formatAddress } from "@/lib/format";
+import { formatAddress, formatDate, formatMoney } from "@/lib/format";
+import { canBill, listInvoicesFor } from "@/server/invoices";
+import { todayIn } from "@/server/rentals";
+import { InvoiceBadge } from "../../invoices/invoice-badge";
 import { getCustomer } from "@/server/customers";
 import { JOB_SITE_STATUS_LABELS } from "@/server/job-sites";
 import { canEditCustomers } from "@/server/permissions";
@@ -25,6 +28,10 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   if (!result) notFound();
   const { customer, notes } = result;
   const canEdit = canEditCustomers(session);
+  const billing = canBill(session);
+  const invoices = billing ? await listInvoicesFor(session, { customerId: id }) : [];
+  const owed = invoices.filter((i) => i.status === "OPEN").reduce((s, i) => s + i.totalCents - i.paidCents, 0);
+  const today = todayIn(session.company.timeZone);
   const person = [customer.firstName, customer.lastName].filter(Boolean).join(" ");
   const address = formatAddress({
     line1: customer.addressLine1,
@@ -117,6 +124,36 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           </ul>
         )}
       </Card>
+
+      {billing && (
+        <Card
+          title={`Invoices${owed > 0 ? ` · ${formatMoney(owed)} owed` : ""}`}
+          actions={
+            <Link href={`/invoices/new?customer=${id}`} className={btn.secondary}>
+              + New invoice
+            </Link>
+          }
+        >
+          {invoices.length === 0 ? (
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">No invoices yet.</p>
+          ) : (
+            <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
+              {invoices.map((inv) => (
+                <li key={inv.id}>
+                  <Link href={`/invoices/${inv.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 hover:opacity-80">
+                    <span className="w-24 font-medium tabular-nums text-zinc-900 dark:text-zinc-100">{inv.number}</span>
+                    <InvoiceBadge inv={inv} today={today} />
+                    <span className="flex-1 text-sm text-zinc-600 dark:text-zinc-400">
+                      {inv.status === "OPEN" ? `Due ${formatDate(inv.dueDate)}` : `Issued ${formatDate(inv.issueDate)}`}
+                    </span>
+                    <span className="text-sm tabular-nums text-zinc-700 dark:text-zinc-300">{formatMoney(inv.totalCents)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
 
       <Card title={`Other contacts (${customer.contacts.length})`}>
         {customer.contacts.length === 0 ? (

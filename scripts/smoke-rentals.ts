@@ -3,6 +3,7 @@
 // Uses the test box ZZ999 and a "TEST – Rental smoke" customer, and returns
 // everything to available/archived at the end. History stays (permanent).
 import "dotenv/config";
+import { voidTestInvoices } from "./test-cleanup";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import type { Session } from "../src/lib/session";
@@ -94,4 +95,4 @@ async function main() {
   await changeStatus(session, box.id, { toStatus: "RETIRED", note: "Rental smoke test finished" });
 }
 
-main().catch((e) => { console.error("ERROR", e); process.exitCode = 1; }).finally(() => owner.$disconnect());
+main().catch((e) => { console.error("ERROR", e); process.exitCode = 1; }).finally(() => voidTestInvoices(owner).finally(() => owner.$disconnect()));

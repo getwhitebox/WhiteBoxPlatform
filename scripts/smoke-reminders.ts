@@ -2,6 +2,7 @@
 // RESEND_API_KEY/EMAIL_FROM are set AND SEND_TEST_TO is given.
 // Run: npx tsx --conditions=react-server scripts/smoke-reminders.ts
 import "dotenv/config";
+import { voidTestInvoices } from "./test-cleanup";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../src/generated/prisma/client";
 import type { Session } from "../src/lib/session";
@@ -97,4 +98,4 @@ async function main() {
   }
 }
 
-main().catch((e) => { console.error("ERROR", e); process.exitCode = 1; }).finally(() => owner.$disconnect());
+main().catch((e) => { console.error("ERROR", e); process.exitCode = 1; }).finally(() => voidTestInvoices(owner).finally(() => owner.$disconnect()));

@@ -12,7 +12,9 @@ import { checkSupabaseConfig, configProblemPage } from "@/lib/config";
 
 // Pages anyone can open without logging in.
 // "/api/cron" is protected by its own secret (see the route).
-const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth", "/api/cron"];
+// "/pay/<token>" is a customer's invoice: only reachable with its secret link.
+// "/api/payments" only accepts messages signed by the payment provider.
+const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth", "/api/cron", "/pay", "/api/payments"];
 
 export async function proxy(request: NextRequest) {
   // If a required setting is missing or malformed, say which one (by name).

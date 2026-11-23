@@ -392,6 +392,98 @@ describe("2b. Rentals", () => {
   });
 });
 
+describe("2c. Invoices and payments", () => {
+  /** An invoice with one line and one payment in company B (set up as the owner). */
+  async function invoiceInB(w: Awaited<ReturnType<typeof buildWorld>>) {
+    await actAsOwner();
+    const [cust] = await q<{ id: string }>(
+      `INSERT INTO customers (id, "companyId", "displayName", "updatedAt") VALUES (gen_random_uuid(), $1, 'T', now()) RETURNING id`,
+      [w.companyB],
+    );
+    const [inv] = await q<{ id: string }>(
+      `INSERT INTO invoices (id, "companyId", "customerId", number, "issueDate", "dueDate", "totalCents", "payToken", "updatedAt")
+       VALUES (gen_random_uuid(), $1, $2, 'OS-1', '2030-01-01', '2030-01-01', 10000, md5(random()::text), now()) RETURNING id`,
+      [w.companyB, cust.id],
+    );
+    await q(
+      `INSERT INTO invoice_lines (id, "companyId", "invoiceId", kind, description, "unitCents", "amountCents")
+       VALUES (gen_random_uuid(), $1, $2, 'OTHER', 'Test', 10000, 10000)`,
+      [w.companyB, inv.id],
+    );
+    const [pay] = await q<{ id: string }>(
+      `INSERT INTO payments (id, "companyId", "invoiceId", "amountCents", method, "receivedAt")
+       VALUES (gen_random_uuid(), $1, $2, 10000, 'CHECK', now()) RETURNING id`,
+      [w.companyB, inv.id],
+    );
+    return { customerId: cust.id, invoiceId: inv.id, paymentId: pay.id };
+  }
+
+  test("invoices, charges and payments can't be seen or changed across companies", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      const b = await invoiceInB(w);
+      await actAs(w.users.staffA);
+      assert.equal(await count(`SELECT count(*) AS n FROM invoices WHERE id = $1`, [b.invoiceId]), 0);
+      assert.equal(await count(`SELECT count(*) AS n FROM invoice_lines WHERE "invoiceId" = $1`, [b.invoiceId]), 0);
+      assert.equal(await count(`SELECT count(*) AS n FROM payments WHERE "invoiceId" = $1`, [b.invoiceId]), 0);
+      // An update that can't see the row changes nothing.
+      await q(`UPDATE invoices SET status = 'VOID' WHERE id = $1`, [b.invoiceId]);
+      await actAsOwner();
+      const [row] = await q<{ status: string }>(`SELECT status FROM invoices WHERE id = $1`, [b.invoiceId]);
+      assert.equal(row.status, "OPEN");
+    });
+  });
+
+  test("staff cannot record a payment or charge in another company", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      const b = await invoiceInB(w);
+      await actAs(w.users.staffA);
+      await expectRefused(
+        `INSERT INTO payments (id, "companyId", "invoiceId", "amountCents", method, "receivedAt")
+         VALUES (gen_random_uuid(), $1, $2, 500, 'CASH', now())`,
+        [w.companyB, b.invoiceId],
+        /row-level security/,
+      );
+      await expectRefused(
+        `INSERT INTO invoice_lines (id, "companyId", "invoiceId", kind, description, "unitCents", "amountCents")
+         VALUES (gen_random_uuid(), $1, $2, 'OTHER', 'Sneaky', 1, 1)`,
+        [w.companyB, b.invoiceId],
+        /row-level security/,
+      );
+    });
+  });
+
+  test("payments are permanent: no edits or deletes, even by the owner", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      const b = await invoiceInB(w);
+      await actAs(w.users.staffB);
+      await expectRefused(`UPDATE payments SET "amountCents" = 1 WHERE id = $1`, [b.paymentId], /permission denied/);
+      await expectRefused(`DELETE FROM payments WHERE id = $1`, [b.paymentId], /permission denied/);
+      await actAsOwner();
+      await expectRefused(`UPDATE payments SET "amountCents" = 1 WHERE id = $1`, [b.paymentId], /permanent history/);
+      await expectRefused(`DELETE FROM payments WHERE id = $1`, [b.paymentId], /permanent history/);
+      await expectRefused(
+        `INSERT INTO payments (id, "companyId", "invoiceId", "amountCents", method, "receivedAt") VALUES (gen_random_uuid(), $1, $2, 0, 'CASH', now())`,
+        [w.companyB, b.invoiceId],
+        /payments_amount_positive/,
+      );
+    });
+  });
+
+  test("the same charge can't be billed twice", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      const b = await invoiceInB(w);
+      const line = `INSERT INTO invoice_lines (id, "companyId", "invoiceId", kind, description, "unitCents", "amountCents", "billingKey")
+                    VALUES (gen_random_uuid(), $1, $2, 'RENT', 'Rent', 100, 100, 'rent:x:2030-01-01')`;
+      await q(line, [w.companyB, b.invoiceId]);
+      await expectRefused(line, [w.companyB, b.invoiceId], /invoice_lines_billingKey_open_key|duplicate key/);
+    });
+  });
+});
+
 describe("3. Nothing is ever deleted", () => {
   test("the app cannot delete records (archive instead)", async () => {
     await inRollback(async () => {

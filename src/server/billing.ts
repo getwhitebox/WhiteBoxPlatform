@@ -1,0 +1,400 @@
+// =============================================================================
+// Billing engine: creates invoices from rentals and trips, records payments.
+// Used by office actions (signed-in connection) and by the daily automatic run
+// (system connection), so nothing here reads the session.
+//
+// Rules (docs/PLAN.md 9 – Invoicing):
+//   • First invoice = ONE service line: delivery + first period (no sales tax
+//     on services unless the company turns that on). Due on the delivery day.
+//   • Then every period on the delivery-date anniversary, billed in advance
+//     (created `billingDaysBefore` days early, due on the period's first day).
+//   • Redelivery fee (yard → customer) and pickup fee: own lines, due on the trip day.
+//   • A charge is never billed twice (billingKey), and charges on unpaid
+//     invoices are removed when the trip or reservation is cancelled.
+// =============================================================================
+import "server-only";
+import { randomBytes } from "node:crypto";
+import type { Db } from "@/lib/db";
+import type { InvoiceLineKind, PaymentMethod, RatePeriod, TaxCategory } from "@/generated/prisma/client";
+import type { PaymentOutcome } from "@/lib/payments";
+
+// ------------------------------------------------------------------ dates ---
+
+const toDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
+export const isoOf = (d: Date) => d.toISOString().slice(0, 10);
+
+export function addDays(iso: string, n: number) {
+  const d = toDate(iso);
+  d.setUTCDate(d.getUTCDate() + n);
+  return isoOf(d);
+}
+
+/** Same day-of-month k months later; short months use their last day (Jan 31 → Feb 28). */
+export function addMonths(iso: string, k: number) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const total = y * 12 + (m - 1) + k;
+  const ty = Math.floor(total / 12);
+  const tm = total % 12;
+  const last = new Date(Date.UTC(ty, tm + 1, 0)).getUTCDate();
+  return isoOf(new Date(Date.UTC(ty, tm, Math.min(d, last))));
+}
+
+/**
+ * First period start after `afterIso`, counting from the delivery date
+ * `startIso` (anniversary billing – no partial periods).
+ */
+export function nextPeriodStart(startIso: string, afterIso: string, period: RatePeriod) {
+  if (period === "WEEKLY") {
+    let next = startIso;
+    while (next <= afterIso) next = addDays(next, 7);
+    return next;
+  }
+  if (period === "DAILY") return addDays(afterIso, 1);
+  let k = 1;
+  while (addMonths(startIso, k) <= afterIso) k++;
+  return addMonths(startIso, k);
+}
+
+const PERIOD_WORD: Record<RatePeriod, string> = { MONTHLY: "Monthly", WEEKLY: "Weekly", DAILY: "Daily" };
+
+// ---------------------------------------------------------------- invoices ---
+
+export type ChargeLine = {
+  kind: InvoiceLineKind;
+  description: string;
+  unitCents: number;
+  quantity?: number;
+  taxCategory: TaxCategory;
+  rentalId?: string | null;
+  jobId?: string | null;
+  periodStart?: string | null;
+  periodEnd?: string | null;
+  billingKey?: string | null;
+};
+
+type TaxSettings = { taxRateBps: number; taxRentals: boolean; taxServices: boolean };
+
+/** Subtotal, tax and total for a set of lines. Exported for tests. */
+export function computeTotals(lines: { amountCents: number; taxCategory: TaxCategory }[], tax: TaxSettings) {
+  const subtotalCents = lines.reduce((s, l) => s + l.amountCents, 0);
+  const taxable = lines
+    .filter((l) => (l.taxCategory === "RENTAL" && tax.taxRentals) || (l.taxCategory === "SERVICE" && tax.taxServices))
+    .reduce((s, l) => s + l.amountCents, 0);
+  const taxCents = Math.round((taxable * tax.taxRateBps) / 10000);
+  return { subtotalCents, taxCents, totalCents: subtotalCents + taxCents };
+}
+
+const lineData = (companyId: string, l: ChargeLine, sortOrder: number) => ({
+  companyId,
+  kind: l.kind,
+  description: l.description,
+  quantity: l.quantity ?? 1,
+  unitCents: l.unitCents,
+  amountCents: l.unitCents * (l.quantity ?? 1),
+  taxCategory: l.taxCategory,
+  rentalId: l.rentalId ?? null,
+  jobId: l.jobId ?? null,
+  periodStart: l.periodStart ? toDate(l.periodStart) : null,
+  periodEnd: l.periodEnd ? toDate(l.periodEnd) : null,
+  billingKey: l.billingKey ?? null,
+  sortOrder,
+});
+
+async function taxSettings(db: Db, companyId: string): Promise<TaxSettings> {
+  return db.company.findUniqueOrThrow({ where: { id: companyId }, select: { taxRateBps: true, taxRentals: true, taxServices: true } });
+}
+
+/** Recompute an invoice's totals from its (non-voided) lines and payments. */
+export async function recalcInvoice(db: Db, companyId: string, invoiceId: string) {
+  const inv = await db.invoice.findFirstOrThrow({ where: { id: invoiceId, companyId }, include: { lines: { where: { voidedAt: null } } } });
+  if (inv.status === "VOID") return inv;
+  const empty = inv.lines.length === 0 && inv.paidCents === 0;
+  // Nothing left to charge: void it, keeping the amounts it had for the record.
+  if (empty) return db.invoice.update({ where: { id: invoiceId }, data: { status: "VOID", voidedAt: new Date(), voidReason: "All charges were removed." } });
+  const totals = computeTotals(inv.lines, await taxSettings(db, companyId));
+  const paid = inv.paidCents >= totals.totalCents && totals.totalCents > 0;
+  return db.invoice.update({
+    where: { id: invoiceId },
+    data: { ...totals, status: paid ? "PAID" : "OPEN", paidAt: paid ? (inv.paidAt ?? new Date()) : null },
+  });
+}
+
+/** Drops lines that have already been billed (same billingKey, not voided). */
+async function unbilled(db: Db, companyId: string, lines: ChargeLine[]) {
+  const keys = lines.map((l) => l.billingKey).filter((k): k is string => Boolean(k));
+  if (keys.length === 0) return lines;
+  const existing = await db.invoiceLine.findMany({ where: { companyId, billingKey: { in: keys }, voidedAt: null }, select: { billingKey: true } });
+  const done = new Set(existing.map((e) => e.billingKey));
+  return lines.filter((l) => !l.billingKey || !done.has(l.billingKey));
+}
+
+/** Creates a numbered invoice. Returns null if every line was already billed. */
+export async function createInvoice(
+  db: Db,
+  companyId: string,
+  input: { customerId: string; projectId?: string | null; issueDate: string; dueDate: string; lines: ChargeLine[]; notes?: string | null; createdByUserId?: string | null },
+) {
+  const lines = await unbilled(db, companyId, input.lines);
+  if (lines.length === 0) return null;
+  // Atomic: two invoices can never get the same number.
+  const c = await db.company.update({
+    where: { id: companyId },
+    data: { nextInvoiceNumber: { increment: 1 } },
+    select: { nextInvoiceNumber: true, invoicePrefix: true, taxRateBps: true, taxRentals: true, taxServices: true },
+  });
+  const data = lines.map((l, i) => lineData(companyId, l, i));
+  return db.invoice.create({
+    data: {
+      companyId,
+      customerId: input.customerId,
+      projectId: input.projectId ?? null,
+      number: `${c.invoicePrefix}${c.nextInvoiceNumber - 1}`,
+      issueDate: toDate(input.issueDate),
+      dueDate: toDate(input.dueDate),
+      ...computeTotals(data, c),
+      payToken: randomBytes(24).toString("base64url"),
+      notes: input.notes ?? null,
+      createdByUserId: input.createdByUserId ?? null,
+      lines: { create: data },
+    },
+  });
+}
+
+/**
+ * Automatic charges: add to an open, unsent, unpaid invoice for the same job
+ * site and due date if there is one (e.g. 3 boxes delivered together → one
+ * invoice), otherwise start a new invoice.
+ */
+export async function addCharges(
+  db: Db,
+  companyId: string,
+  input: { customerId: string; projectId: string; issueDate: string; dueDate: string; lines: ChargeLine[]; createdByUserId?: string | null },
+) {
+  const lines = await unbilled(db, companyId, input.lines);
+  if (lines.length === 0) return null;
+  const open = await db.invoice.findFirst({
+    where: { companyId, projectId: input.projectId, status: "OPEN", paidCents: 0, sentAt: null, paymentPendingAt: null, dueDate: toDate(input.dueDate) },
+    include: { _count: { select: { lines: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  if (!open) return createInvoice(db, companyId, { ...input, lines });
+  await db.invoiceLine.createMany({ data: lines.map((l, i) => ({ ...lineData(companyId, l, open._count.lines + i), invoiceId: open.id })) });
+  return recalcInvoice(db, companyId, open.id);
+}
+
+/**
+ * Removes charges (e.g. trip cancelled) from invoices nobody has paid yet.
+ * Invoices left with no charges become void. Returns how many charges sit on
+ * paid or part-paid invoices and were left for the office to sort out.
+ */
+export async function removeUnpaidCharges(
+  db: Db,
+  companyId: string,
+  where: { jobId?: string; rentalId?: string; kinds?: InvoiceLineKind[] },
+) {
+  const lines = await db.invoiceLine.findMany({
+    where: { companyId, voidedAt: null, jobId: where.jobId, rentalId: where.rentalId, kind: where.kinds ? { in: where.kinds } : undefined },
+    include: { invoice: { select: { id: true, status: true, paidCents: true, paymentPendingAt: true } } },
+  });
+  const touched = new Set<string>();
+  let leftAlone = 0;
+  for (const l of lines) {
+    if (l.invoice.status !== "OPEN" || l.invoice.paidCents > 0 || l.invoice.paymentPendingAt) {
+      leftAlone++;
+      continue;
+    }
+    await db.invoiceLine.update({ where: { id: l.id }, data: { voidedAt: new Date() } });
+    touched.add(l.invoice.id);
+  }
+  for (const id of touched) await recalcInvoice(db, companyId, id);
+  return { removed: lines.length - leftAlone, leftAlone };
+}
+
+// --------------------------------------------------------- automatic charges ---
+
+async function billingRental(db: Db, companyId: string, rentalId: string) {
+  return db.rental.findFirst({
+    where: { id: rentalId, companyId },
+    include: { container: { select: { unitNumber: true } }, project: { select: { id: true, customerId: true } }, company: { select: { firstInvoiceLabel: true } } },
+  });
+}
+
+/**
+ * First invoice for a rental: delivery + first period as ONE service line.
+ * `startIso` = delivery day (planned or actual). Does nothing if this rental
+ * isn't billed here or was already invoiced.
+ */
+export async function chargeFirstInvoice(db: Db, companyId: string, rentalId: string, startIso: string, todayIso: string, opts: { jobId?: string; userId?: string | null; force?: boolean } = {}) {
+  const r = await billingRental(db, companyId, rentalId);
+  if (!r || (!r.autoBill && !opts.force)) return null;
+  const nextStart = nextPeriodStart(startIso, startIso, r.ratePeriod);
+  return addCharges(db, companyId, {
+    customerId: r.project.customerId,
+    projectId: r.project.id,
+    issueDate: todayIso,
+    dueDate: startIso < todayIso ? todayIso : startIso,
+    createdByUserId: opts.userId,
+    lines: [
+      {
+        kind: "FIRST_SERVICE",
+        description: `${r.company.firstInvoiceLabel} – box ${r.container.unitNumber}`,
+        unitCents: r.rateCents + (r.deliveryFeeCents ?? 0),
+        taxCategory: "SERVICE",
+        rentalId: r.id,
+        jobId: opts.jobId ?? null,
+        periodStart: startIso,
+        periodEnd: addDays(nextStart, -1),
+        billingKey: `first:${r.id}`,
+      },
+    ],
+  });
+}
+
+/** Fee for a scheduled trip: redelivery (yard → customer) or pickup. */
+export async function chargeTripFee(
+  db: Db,
+  companyId: string,
+  job: { id: string; type: string; rentalId: string | null; scheduledDate: Date; deliverTo: string | null },
+  todayIso: string,
+  userId?: string | null,
+) {
+  if (!job.rentalId || (job.type !== "FROM_STORAGE" && job.type !== "PICKUP")) return null;
+  const r = await billingRental(db, companyId, job.rentalId);
+  if (!r || !r.autoBill) return null;
+  const isRedelivery = job.type === "FROM_STORAGE";
+  const fee = isRedelivery ? r.redeliveryFeeCents : r.pickupFeeCents;
+  if (!fee) return null;
+  const date = isoOf(job.scheduledDate);
+  return addCharges(db, companyId, {
+    customerId: r.project.customerId,
+    projectId: r.project.id,
+    issueDate: todayIso,
+    dueDate: date < todayIso ? todayIso : date,
+    createdByUserId: userId,
+    lines: [
+      {
+        kind: isRedelivery ? "REDELIVERY" : "PICKUP",
+        description: isRedelivery
+          ? `Redelivery from our yard${job.deliverTo === "SITE" ? "" : " to your new address"} – box ${r.container.unitNumber}`
+          : `Pickup – box ${r.container.unitNumber}`,
+        unitCents: fee,
+        taxCategory: "SERVICE",
+        rentalId: r.id,
+        jobId: job.id,
+        billingKey: isRedelivery ? `redelivery:${job.id}` : `pickup:${r.id}`,
+      },
+    ],
+  });
+}
+
+/** When a box is delivered: start the monthly cycle from the delivery date. */
+export async function startBillingCycle(db: Db, companyId: string, rentalId: string, deliveredIso: string) {
+  const r = await db.rental.findFirst({ where: { id: rentalId, companyId }, select: { autoBill: true, nextBillDate: true, ratePeriod: true } });
+  if (!r?.autoBill || r.nextBillDate) return;
+  await db.rental.update({ where: { id: rentalId }, data: { nextBillDate: toDate(nextPeriodStart(deliveredIso, deliveredIso, r.ratePeriod)) } });
+}
+
+/**
+ * The daily billing run for one company: creates invoices for every period
+ * starting within the next `billingDaysBefore` days.
+ */
+export async function runBilling(db: Db, companyId: string, todayIso: string) {
+  const c = await db.company.findUniqueOrThrow({ where: { id: companyId }, select: { billingAutoCreate: true, billingDaysBefore: true } });
+  if (!c.billingAutoCreate) return { rentals: 0, charges: 0, off: true };
+  const horizon = addDays(todayIso, c.billingDaysBefore);
+  const rentals = await db.rental.findMany({
+    where: { companyId, status: "ACTIVE", autoBill: true, archivedAt: null, ratePeriod: { in: ["MONTHLY", "WEEKLY"] }, nextBillDate: { lte: toDate(horizon) } },
+    include: {
+      container: { select: { unitNumber: true } },
+      project: { select: { id: true, customerId: true } },
+      jobs: { where: { type: "PICKUP", status: { in: ["SCHEDULED", "EN_ROUTE"] }, archivedAt: null }, select: { scheduledDate: true } },
+    },
+  });
+  let charges = 0;
+  for (const r of rentals) {
+    if (!r.startDate || !r.nextBillDate) continue;
+    const start = isoOf(r.startDate);
+    const pickup = r.jobs[0] ? isoOf(r.jobs[0].scheduledDate) : null;
+    let next = isoOf(r.nextBillDate);
+    for (let i = 0; i < 6 && next <= horizon; i++) {
+      if (pickup && pickup <= next) break; // leaving before this period starts
+      const after = nextPeriodStart(start, next, r.ratePeriod);
+      const added = await addCharges(db, companyId, {
+        customerId: r.project.customerId,
+        projectId: r.project.id,
+        issueDate: todayIso,
+        dueDate: next,
+        lines: [
+          {
+            kind: "RENT",
+            description: `${PERIOD_WORD[r.ratePeriod]} storage – box ${r.container.unitNumber}`,
+            unitCents: r.rateCents,
+            taxCategory: "RENTAL",
+            rentalId: r.id,
+            periodStart: next,
+            periodEnd: addDays(after, -1),
+            billingKey: `rent:${r.id}:${next}`,
+          },
+        ],
+      });
+      if (added) charges++;
+      next = after;
+    }
+    await db.rental.update({ where: { id: r.id }, data: { nextBillDate: toDate(next) } });
+  }
+  return { rentals: rentals.length, charges };
+}
+
+// ---------------------------------------------------------------- payments ---
+
+/** Records money received. Safe to call twice for the same provider payment. */
+export async function applyPayment(
+  db: Db,
+  companyId: string,
+  invoiceId: string,
+  p: { amountCents: number; method: PaymentMethod; provider?: string | null; providerRef?: string | null; receivedAt?: Date; recordedByUserId?: string | null; note?: string | null },
+) {
+  if (p.provider && p.providerRef) {
+    const dup = await db.payment.findFirst({ where: { provider: p.provider, providerRef: p.providerRef } });
+    if (dup) return { duplicate: true as const };
+  }
+  const inv = await db.invoice.findFirst({ where: { id: invoiceId, companyId } });
+  if (!inv) throw new Error("Invoice not found.");
+  if (p.amountCents <= 0) throw new Error("Enter an amount above zero.");
+  await db.payment.create({
+    data: {
+      companyId,
+      invoiceId,
+      amountCents: p.amountCents,
+      method: p.method,
+      provider: p.provider ?? null,
+      providerRef: p.providerRef ?? null,
+      receivedAt: p.receivedAt ?? new Date(),
+      recordedByUserId: p.recordedByUserId ?? null,
+      note: p.note ?? null,
+    },
+  });
+  const paidCents = inv.paidCents + p.amountCents;
+  const paid = inv.status !== "VOID" && paidCents >= inv.totalCents;
+  await db.invoice.update({
+    where: { id: invoiceId },
+    data: { paidCents, paymentPendingAt: null, paymentPendingMethod: null, ...(paid ? { status: "PAID", paidAt: inv.paidAt ?? new Date() } : {}) },
+  });
+  return { duplicate: false as const, paid };
+}
+
+/** Applies what the payment provider told us (webhook or customer's return). */
+export async function applyOutcome(db: Db, providerId: string, o: PaymentOutcome) {
+  const inv = await db.invoice.findFirst({ where: { id: o.invoiceId, companyId: o.companyId }, select: { id: true } });
+  if (!inv) return "unknown-invoice";
+  if (o.kind === "paid") {
+    const r = await applyPayment(db, o.companyId, o.invoiceId, { amountCents: o.amountCents, method: o.method, provider: providerId, providerRef: o.reference });
+    return r.duplicate ? "already-recorded" : "recorded";
+  }
+  if (o.kind === "processing") {
+    await db.invoice.updateMany({ where: { id: o.invoiceId, status: "OPEN" }, data: { paymentPendingAt: new Date(), paymentPendingMethod: o.method } });
+    return "pending";
+  }
+  await db.invoice.updateMany({ where: { id: o.invoiceId }, data: { paymentPendingAt: null, paymentPendingMethod: null } });
+  return "failed";
+}

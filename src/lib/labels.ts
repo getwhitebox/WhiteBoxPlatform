@@ -190,3 +190,27 @@ export function daysSince(d: Date | null | undefined) {
   if (!d) return null;
   return Math.max(0, Math.floor((Date.now() - d.getTime()) / (24 * 3600 * 1000)));
 }
+
+export const INVOICE_STATUS_LABELS = { OPEN: "Open", PAID: "Paid", VOID: "Void" } as const;
+
+export const LINE_KIND_LABELS = {
+  FIRST_SERVICE: "Delivery + first period",
+  RENT: "Rent",
+  DELIVERY: "Delivery",
+  REDELIVERY: "Redelivery",
+  PICKUP: "Pickup",
+  CLEANING: "Cleaning",
+  DAMAGE: "Damage",
+  OTHER: "Other",
+} as const;
+
+export const PAYMENT_METHOD_LABELS = {
+  CARD: "Card",
+  BANK: "Bank (ACH)",
+  CASH: "Cash",
+  CHECK: "Check",
+  SQUARE: "Square",
+  OTHER: "Other",
+} as const;
+
+export const TAX_CATEGORY_LABELS = { SERVICE: "Service", RENTAL: "Rental" } as const;

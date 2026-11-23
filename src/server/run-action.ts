@@ -28,6 +28,17 @@ const SAFE_MESSAGES = [
   "trip not found",
   "can't be completed",
   "isn't linked",
+  "can't be changed",
+  "no email address",
+  "isn't set up",
+  "couldn't be sent",
+  "is void",
+  "add at least one",
+  "online payment",
+  "nothing is due",
+  "payment service",
+  "only an open invoice",
+  "choose a higher",
 ];
 
 export async function runAction(

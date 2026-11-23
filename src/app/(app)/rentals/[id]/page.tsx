@@ -13,6 +13,11 @@ import { Badge, Card, Details, EmptyState, PageHeader } from "@/components/ui";
 import { ConfirmButton } from "@/components/inline-forms";
 import { cancelReservationAction, moveAction, updateTermsAction } from "../actions";
 import { MoveForm, TermsForm } from "../rental-forms";
+import { canBill, listInvoicesFor } from "@/server/invoices";
+import { formatMoney } from "@/lib/format";
+import { firstInvoiceAction, rentalBillingAction } from "../../invoices/actions";
+import { ActionButton, RentalBillingForm } from "../../invoices/invoice-forms";
+import { InvoiceBadge } from "../../invoices/invoice-badge";
 
 const STAGE_TONE = { RESERVED: "amber", ACTIVE: "blue", ENDED: "gray", CANCELLED: "gray" } as const;
 const dollars = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
@@ -29,6 +34,8 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
   const openJob = jobs.find((j) => j.status === "SCHEDULED" || j.status === "EN_ROUTE");
   const tripTypes = jobTypesFor(r);
   const canEdit = canEditCustomers(session);
+  const billing = canBill(session);
+  const invoices = billing ? await listInvoicesFor(session, { rentalId: id }) : [];
   const today = todayIn(session.company.timeZone);
   const site = r.project;
   const siteAddress = formatAddress({ line1: site.siteAddressLine1, line2: site.siteAddressLine2, city: site.siteCity, state: site.siteState, postalCode: site.sitePostalCode });
@@ -128,6 +135,45 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
         {openJob && <p className="text-sm text-zinc-600 dark:text-zinc-400">A trip is already scheduled. It updates this box automatically when the driver marks it done.</p>}
         {jobs.length === 0 && tripTypes.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">No trips.</p>}
       </Card>
+
+      {billing && (
+        <Card title="Billing">
+          {invoices.length > 0 ? (
+            <ul className="mb-4 space-y-2">
+              {invoices.map((inv) => (
+                <li key={inv.id} className="flex flex-wrap items-center gap-2 text-sm">
+                  <Link href={`/invoices/${inv.id}`} className="font-medium underline">
+                    {inv.number}
+                  </Link>
+                  <InvoiceBadge inv={inv} today={today} />
+                  <span className="text-zinc-600 dark:text-zinc-400">
+                    {formatMoney(inv.totalCents)} · {inv.status === "OPEN" ? `due ${formatDate(inv.dueDate)}` : formatDate(inv.issueDate)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
+              No invoices yet.{r.autoBill ? " The first one is created when the delivery is scheduled." : ""}
+            </p>
+          )}
+          {r.autoBill && (r.status === "RESERVED" || r.status === "ACTIVE") && !invoices.some((i) => i.status !== "VOID") && (
+            <div className="mb-4">
+              <ActionButton action={firstInvoiceAction.bind(null, id)} label="Create first invoice now" busyLabel="Creating…" />
+            </div>
+          )}
+          {(r.status === "RESERVED" || r.status === "ACTIVE") && (
+            <RentalBillingForm
+              action={rentalBillingAction.bind(null, id)}
+              initial={{
+                autoBill: r.autoBill,
+                nextBillDate: r.nextBillDate ? r.nextBillDate.toISOString().slice(0, 10) : "",
+                redeliveryFee: dollars(r.redeliveryFeeCents),
+              }}
+            />
+          )}
+        </Card>
+      )}
 
       {canEdit && (r.status === "RESERVED" || r.status === "ACTIVE") && (
         <Card title="Record a move without scheduling">

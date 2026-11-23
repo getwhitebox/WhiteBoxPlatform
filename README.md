@@ -7,7 +7,7 @@ It is built to support multiple companies, brands and locations under one parent
 - **Plan & architecture:** [docs/PLAN.md](docs/PLAN.md)
 - **Live site:** https://white-box-platform.vercel.app (updates automatically from GitHub)
 - **Security model:** [docs/SECURITY.md](docs/SECURITY.md) (run `npm run test:security`)
-- **Status:** Phase 3 complete (login, two-factor, live on production). Next: Phase 4, customers & projects
+- **Status:** Live site runs Phase 4 (customers & job sites). Built on dev, not yet live: containers & condition reports, rentals, scheduling, yards, customer reminders, invoicing & online payments (Stripe, test mode).
 
 ## Tools required on your computer
 - Git

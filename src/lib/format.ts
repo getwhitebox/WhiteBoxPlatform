@@ -57,3 +57,16 @@ export function formatDateTime(d: Date | null | undefined, timeZone = "America/D
     timeZone,
   }).format(d);
 }
+
+/** The calendar day of a moment, in the company's time zone (e.g. when paid). */
+export function formatDayIn(d: Date | null | undefined, timeZone = "America/Denver"): string {
+  if (!d) return "";
+  return new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone }).format(d);
+}
+
+/** 18500 → "$185.00" */
+export function formatMoney(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return "";
+  const sign = cents < 0 ? "-" : "";
+  return `${sign}$${(Math.abs(cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}

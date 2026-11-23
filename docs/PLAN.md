@@ -207,9 +207,14 @@ Notes:
 
 ### Invoicing (Phase 8)
 - Invoices generated from rentals: first month + delivery fee, monthly recurring, pickup fee, damage/cleaning charges.
+- **Decisions (2026-11-22, White Box):** rent is due on the delivery date each month (anniversary billing, no proration); billed in advance; no sales tax today (per-company tax setting, off); online pay links from the start.
+- **First order is one service:** initial delivery + first month's storage go on the **first invoice as a single service line** (not itemized as a rental), because White Box bills it as a service and does not collect sales tax on it. Each line on an invoice gets a tax category (service vs rental) so a company can tax rentals later without taxing that first service. The wording of that line is a company setting.
+- **Redelivery fee** when a box is moved: a default amount per container type, added as its own **service** (untaxed) invoice line. Charged on the trip **from our yard to the customer's new address** (FROM_STORAGE); the trip from the old address to the yard (TO_STORAGE) is **not** charged by default. Which trip types carry a fee is a company setting.
 - Proration, deposits, credits; sales-tax setting per company (confirm with an accountant whether container rental is taxable in Utah).
 - Email with a pay link; reminders for overdue invoices; payment status visible on the customer and rental.
 - Runs alongside Square at first (export or mark-as-paid), then replaces Square billing.
+- **Built (8a, 2026-11-22, dev only):** first invoice on scheduling a delivery; monthly invoices by a daily run (`/api/cron/billing`, 7 days ahead); redelivery and pickup fees on scheduling those trips; charges removed when trips/reservations are cancelled; manual invoices (cleaning, damage); record check/cash/Square payments; void; invoice email with "View and pay" link; public pay page; Stripe Checkout (card + ACH) through a provider-neutral plug (`src/lib/payments/`); webhook + confirm-on-return; Settings → Billing; Billing card on rentals; Invoices on customers. Existing rentals start with billing off (still billed in Square) until switched on per rental.
+- **Still to do (8b):** overdue reminder emails, saved payment methods / autopay, refunds, deposits, customer statements, PDF invoices, Square payment import.
 
 ### Payments & fees (researched 2026-11-20)
 - Today: ~$45k/yr, almost all online card payments on Square Free (3.3% + 30¢) ≈ **$1,550/yr** in fees.

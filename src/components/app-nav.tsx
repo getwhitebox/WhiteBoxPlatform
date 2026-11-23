@@ -12,9 +12,13 @@ export const NAV_ITEMS = [
 ];
 
 /** Navigation links. Vertical on wide screens, a scrolling row on phones. */
-export function AppNav({ showSettings = false }: { showSettings?: boolean }) {
+export function AppNav({ showSettings = false, showInvoices = false }: { showSettings?: boolean; showInvoices?: boolean }) {
   const pathname = usePathname();
-  const items = showSettings ? [...NAV_ITEMS, { href: "/settings/categories", label: "Settings" }] : NAV_ITEMS;
+  const items = [
+    ...NAV_ITEMS,
+    ...(showInvoices ? [{ href: "/invoices", label: "Invoices" }] : []),
+    ...(showSettings ? [{ href: "/settings/categories", label: "Settings" }] : []),
+  ];
 
   return (
     <nav aria-label="Main" className="flex gap-1 overflow-x-auto md:flex-col md:overflow-visible">

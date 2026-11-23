@@ -7,6 +7,7 @@ const TABS = [
   { href: "/settings/scheduling", label: "Scheduling" },
   { href: "/settings/yards", label: "Yards" },
   { href: "/settings/reminders", label: "Reminders" },
+  { href: "/settings/billing", label: "Billing" },
 ];
 
 export default function SettingsLayout({ children }: { children: ReactNode }) {

@@ -21,6 +21,7 @@ import { deliverFromStorageTx, endRentalTx, markDeliveredTx, moveToStorageTx, to
 import type { JobType, Prisma, RentalLocation, RentalStatus } from "@/generated/prisma/client";
 import { checkBlocks, fitsInBlocks, formatBlocks, parseBlocks, parseWeek, sortBlocks, type Block, type WeekHours } from "@/lib/hours";
 import { WEEKDAY_LABELS, formatTime } from "@/lib/labels";
+import { chargeFirstInvoice, chargeTripFee, removeUnpaidCharges } from "@/server/billing";
 
 export const RENTAL_JOB_TYPES = ["DELIVERY", "TO_STORAGE", "FROM_STORAGE", "PICKUP"] as const;
 type RentalJobType = (typeof RENTAL_JOB_TYPES)[number];
@@ -262,6 +263,16 @@ export async function scheduleJob(session: Session, rentalId: string, input: z.i
       },
     });
     await audit(db, session, { action: "create", entityType: "Job", entityId: job.id, after: job });
+
+    // Billing: delivery → first invoice (delivery + first period); trip from
+    // our yard → redelivery fee; pickup → pickup fee.
+    const today = todayIn(session.company.timeZone);
+    if (input.type === "DELIVERY") {
+      await chargeFirstInvoice(db, session.company.id, rentalId, input.date, today, { jobId: job.id, userId: session.userId });
+    } else {
+      await chargeTripFee(db, session.company.id, job, today, session.userId);
+    }
+
     const warning = await hoursWarning(db, session, input.date, input.plannedTime, job.durationMinutes);
     return { job, warning };
   });
@@ -314,6 +325,14 @@ export async function rescheduleJob(session: Session, jobId: string, input: z.in
       },
     });
     await audit(db, session, { action: "update", entityType: "Job", entityId: jobId, before, after });
+    // Charges for this trip that nobody has paid yet are now due on the new day.
+    if (movingDay) {
+      const today = todayIn(session.company.timeZone);
+      await db.invoice.updateMany({
+        where: { companyId: session.company.id, status: "OPEN", paidCents: 0, paymentPendingAt: null, lines: { some: { jobId, voidedAt: null } } },
+        data: { dueDate: input.date < today ? new Date(`${today}T00:00:00Z`) : date },
+      });
+    }
     return hoursWarning(db, session, input.date, input.plannedTime, input.durationMinutes);
   });
 }
@@ -323,6 +342,8 @@ export async function cancelJob(session: Session, jobId: string) {
   return withUser(session.userId, async (db) => {
     const before = await loadOpenJob(db, session, jobId);
     await db.job.update({ where: { id: jobId }, data: { status: "CANCELLED", cancelledAt: new Date() } });
+    // The trip's own fee (redelivery / pickup) comes off unpaid invoices.
+    await removeUnpaidCharges(db, session.company.id, { jobId, kinds: ["REDELIVERY", "PICKUP"] });
     await audit(db, session, { action: "update", entityType: "Job", entityId: jobId, before, after: { status: "CANCELLED" } });
     return before.rentalId;
   });
