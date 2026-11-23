@@ -19,7 +19,7 @@ import { audit } from "@/server/audit";
 import { optionalDate, optionalText } from "@/server/forms";
 import { canEditCustomers, requirePermission } from "@/server/permissions";
 import type { ContainerEventType, ContainerStatus, Prisma, RentalLocation } from "@/generated/prisma/client";
-import { chargeFirstInvoice, removeUnpaidCharges, startBillingCycle } from "@/server/billing";
+import { chargeFirstInvoice, removeUnpaidCharges, settleFinalRent, startBillingCycle } from "@/server/billing";
 
 export const OPEN_STATUSES = ["RESERVED", "ACTIVE"] as const;
 
@@ -488,6 +488,8 @@ export async function endRentalTx(
   if (!yardId) throw new Error("Choose the yard the box returns to.");
   await checkYard(db, session, yardId);
   await db.rental.update({ where: { id: r.id }, data: { status: "ENDED", endDate: toDate(input.date) } });
+  // Billing: price the last period by the actual pickup day.
+  await settleFinalRent(db, session.company.id, r.id);
   await db.container.update({
     where: { id: r.containerId },
     data: { status: "AVAILABLE", currentLocationId: yardId, currentProjectId: null },

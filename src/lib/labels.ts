@@ -202,6 +202,7 @@ export const LINE_KIND_LABELS = {
   CLEANING: "Cleaning",
   DAMAGE: "Damage",
   OTHER: "Other",
+  CREDIT: "Credit",
 } as const;
 
 export const PAYMENT_METHOD_LABELS = {

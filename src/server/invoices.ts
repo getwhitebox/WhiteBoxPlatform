@@ -15,7 +15,7 @@ import { formatDate, formatMoney, formatPhone } from "@/lib/format";
 import { payLink } from "@/lib/app-url";
 import { getPaymentProvider } from "@/lib/payments";
 import { money, todayIn } from "@/server/rentals";
-import { applyPayment,chargeFirstInvoice, createInvoice, isoOf, recalcInvoice, runBilling, type ChargeLine } from "@/server/billing";
+import { applyPayment, chargeFirstInvoice, createInvoice, finalRentSummary, isoOf, recalcInvoice, runBilling, type ChargeLine } from "@/server/billing";
 import type { InvoiceLineKind, Prisma } from "@/generated/prisma/client";
 
 /** Office staff (not drivers) handle billing. */
@@ -116,6 +116,12 @@ export async function listInvoicesFor(session: Session, where: { customerId?: st
       select: { id: true, number: true, status: true, issueDate: true, dueDate: true, totalCents: true, paidCents: true, paymentPendingAt: true, sentAt: true },
     }),
   );
+}
+
+/** End-of-rental pricing (1/3 – 2/3 – full) and any refund due, for the rental page. */
+export async function getFinalRent(session: Session, rentalId: string) {
+  if (!canBill(session)) return null;
+  return withUser(session.userId, (db) => finalRentSummary(db, session.company.id, rentalId));
 }
 
 // --------------------------------------------------------- manual invoices ---

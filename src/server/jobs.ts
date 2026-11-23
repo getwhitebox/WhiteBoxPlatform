@@ -21,7 +21,7 @@ import { deliverFromStorageTx, endRentalTx, markDeliveredTx, moveToStorageTx, to
 import type { JobType, Prisma, RentalLocation, RentalStatus } from "@/generated/prisma/client";
 import { checkBlocks, fitsInBlocks, formatBlocks, parseBlocks, parseWeek, sortBlocks, type Block, type WeekHours } from "@/lib/hours";
 import { WEEKDAY_LABELS, formatTime } from "@/lib/labels";
-import { chargeFirstInvoice, chargeTripFee, removeUnpaidCharges } from "@/server/billing";
+import { chargeFirstInvoice, chargeTripFee, removeUnpaidCharges, settleFinalRent } from "@/server/billing";
 
 export const RENTAL_JOB_TYPES = ["DELIVERY", "TO_STORAGE", "FROM_STORAGE", "PICKUP"] as const;
 type RentalJobType = (typeof RENTAL_JOB_TYPES)[number];
@@ -271,6 +271,8 @@ export async function scheduleJob(session: Session, rentalId: string, input: z.i
       await chargeFirstInvoice(db, session.company.id, rentalId, input.date, today, { jobId: job.id, userId: session.userId });
     } else {
       await chargeTripFee(db, session.company.id, job, today, session.userId);
+      // Pickup: the last period is charged in thirds (or credited if paid).
+      if (input.type === "PICKUP") await settleFinalRent(db, session.company.id, rentalId);
     }
 
     const warning = await hoursWarning(db, session, input.date, input.plannedTime, job.durationMinutes);
@@ -332,6 +334,7 @@ export async function rescheduleJob(session: Session, jobId: string, input: z.in
         where: { companyId: session.company.id, status: "OPEN", paidCents: 0, paymentPendingAt: null, lines: { some: { jobId, voidedAt: null } } },
         data: { dueDate: input.date < today ? new Date(`${today}T00:00:00Z`) : date },
       });
+      if (before.type === "PICKUP" && before.rentalId) await settleFinalRent(db, session.company.id, before.rentalId);
     }
     return hoursWarning(db, session, input.date, input.plannedTime, input.durationMinutes);
   });
@@ -344,6 +347,8 @@ export async function cancelJob(session: Session, jobId: string) {
     await db.job.update({ where: { id: jobId }, data: { status: "CANCELLED", cancelledAt: new Date() } });
     // The trip's own fee (redelivery / pickup) comes off unpaid invoices.
     await removeUnpaidCharges(db, session.company.id, { jobId, kinds: ["REDELIVERY", "PICKUP"] });
+    // No pickup any more: the last period goes back to full price.
+    if (before.type === "PICKUP" && before.rentalId) await settleFinalRent(db, session.company.id, before.rentalId);
     await audit(db, session, { action: "update", entityType: "Job", entityId: jobId, before, after: { status: "CANCELLED" } });
     return before.rentalId;
   });

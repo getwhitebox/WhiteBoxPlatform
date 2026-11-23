@@ -13,7 +13,7 @@ import { Badge, Card, Details, EmptyState, PageHeader } from "@/components/ui";
 import { ConfirmButton } from "@/components/inline-forms";
 import { cancelReservationAction, moveAction, updateTermsAction } from "../actions";
 import { MoveForm, TermsForm } from "../rental-forms";
-import { canBill, listInvoicesFor } from "@/server/invoices";
+import { canBill, getFinalRent, listInvoicesFor } from "@/server/invoices";
 import { formatMoney } from "@/lib/format";
 import { firstInvoiceAction, rentalBillingAction } from "../../invoices/actions";
 import { ActionButton, RentalBillingForm } from "../../invoices/invoice-forms";
@@ -36,6 +36,7 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
   const canEdit = canEditCustomers(session);
   const billing = canBill(session);
   const invoices = billing ? await listInvoicesFor(session, { rentalId: id }) : [];
+  const finalRent = billing ? await getFinalRent(session, id) : null;
   const today = todayIn(session.company.timeZone);
   const site = r.project;
   const siteAddress = formatAddress({ line1: site.siteAddressLine1, line2: site.siteAddressLine2, city: site.siteCity, state: site.siteState, postalCode: site.sitePostalCode });
@@ -156,6 +157,22 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
             <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
               No invoices yet.{r.autoBill ? " The first one is created when the delivery is scheduled." : ""}
             </p>
+          )}
+          {finalRent && (finalRent.thirds !== null || finalRent.creditedCents > 0 || finalRent.refundDueCents > 0) && (
+            <div className="mb-4 rounded-md border border-zinc-200 p-3 text-sm dark:border-zinc-700">
+              <p>
+                Last period ({r.status === "ENDED" ? "picked up" : "pickup"} {formatDate(new Date(`${finalRent.pickupIso}T00:00:00Z`))}):{" "}
+                <span className="font-medium">
+                  {finalRent.thirds === 1 ? "1/3 charged" : finalRent.thirds === 2 ? "2/3 charged" : finalRent.thirds === 0 ? "not charged" : "full period"}
+                </span>
+              </p>
+              {finalRent.creditedCents > 0 && <p className="text-zinc-600 dark:text-zinc-400">{formatMoney(finalRent.creditedCents)} credited on the pickup invoice for storage already paid.</p>}
+              {finalRent.refundDueCents > 0 && (
+                <p className="font-medium text-amber-700 dark:text-amber-400">
+                  Refund due: {formatMoney(finalRent.refundDueCents)} (already paid, more than the pickup charge). Refund it, or apply it to another invoice.
+                </p>
+              )}
+            </div>
           )}
           {r.autoBill && (r.status === "RESERVED" || r.status === "ACTIVE") && !invoices.some((i) => i.status !== "VOID") && (
             <div className="mb-4">

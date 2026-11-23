@@ -107,8 +107,15 @@ export const stripeProvider: PaymentProvider = {
       "payment_intent_data[metadata][companyId]": req.companyId,
       "payment_intent_data[description]": `Invoice ${req.invoiceNumber}`,
     };
-    req.methods.forEach((m, i) => {
-      fields[`payment_method_types[${i}]`] = m === "CARD" ? "card" : "us_bank_account";
+    // Stripe now chooses the payment methods from the Dashboard
+    // (Settings → Payment methods). If the company turned one of ours off,
+    // hide it on this page.
+    const excluded = [
+      ...(req.methods.includes("CARD") ? [] : ["card"]),
+      ...(req.methods.includes("BANK") ? [] : ["us_bank_account"]),
+    ];
+    excluded.forEach((t, i) => {
+      fields[`excluded_payment_method_types[${i}]`] = t;
     });
     const s = await call<Session>("/checkout/sessions", { method: "POST", body: form(fields) });
     if (!s.url) throw new Error("Payment service didn't return a payment page.");

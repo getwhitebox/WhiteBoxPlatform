@@ -12,8 +12,8 @@ import { changeStatus } from "../src/server/containers";
 import { createCustomer, customerSchema, setCustomerArchived } from "../src/server/customers";
 import { createJobSite, jobSiteSchema } from "../src/server/job-sites";
 import { createRentals, newRentalSchema, todayIn } from "../src/server/rentals";
-import { cancelJob, completeJob, completeSchema, scheduleJob, scheduleSchema } from "../src/server/jobs";
-import { addDays, addMonths, applyOutcome, computeTotals, nextPeriodStart, runBilling } from "../src/server/billing";
+import { cancelJob, completeJob, completeSchema, rescheduleJob, rescheduleSchema, scheduleJob, scheduleSchema } from "../src/server/jobs";
+import { addDays, addMonths, applyOutcome, computeTotals, finalRentSummary, nextPeriodStart, prorateThirds, runBilling } from "../src/server/billing";
 import { recordPayment, paymentSchema, voidInvoice, createManualInvoice, manualInvoiceSchema, removeInvoiceLine, addInvoiceLine, lineSchema, composeInvoiceEmail } from "../src/server/invoices";
 import { verifyStripeSignature } from "../src/lib/payments/stripe";
 
@@ -37,6 +37,10 @@ async function main() {
   ok("anniversary keeps the 31st (Jan 31 → Mar 31)", nextPeriodStart("2026-01-31", "2026-02-28", "MONTHLY") === "2026-03-31");
   ok("Dec 14 + 1 month = Jan 14 next year", addMonths("2026-12-14", 1) === "2027-01-14");
   ok("weekly period", nextPeriodStart("2026-11-02", "2026-11-02", "WEEKLY") === "2026-11-09");
+  ok("proration: pickup on the rent day → nothing", prorateThirds("2026-12-05", "2026-12-05") === 0);
+  ok("proration: 1 and 10 days in → 1/3", prorateThirds("2026-12-05", "2026-12-06") === 1 && prorateThirds("2026-12-05", "2026-12-15") === 1);
+  ok("proration: 11 and 20 days in → 2/3", prorateThirds("2026-12-05", "2026-12-16") === 2 && prorateThirds("2026-12-05", "2026-12-25") === 2);
+  ok("proration: 21+ days in → full", prorateThirds("2026-12-05", "2026-12-26") === 3 && prorateThirds("2026-12-28", "2027-01-20") === 3);
   const lines = [{ amountCents: 28000, taxCategory: "SERVICE" as const }, { amountCents: 18500, taxCategory: "RENTAL" as const }];
   ok("no tax by default", computeTotals(lines, { taxRateBps: 0, taxRentals: false, taxServices: false }).taxCents === 0);
   ok("tax on rentals only leaves the first service untaxed", computeTotals(lines, { taxRateBps: 675, taxRentals: true, taxServices: false }).taxCents === 1249);
@@ -141,11 +145,44 @@ async function main() {
   const fs2 = await scheduleJob(session, rentalId, scheduleSchema.parse({ type: "FROM_STORAGE", date: today, deliverTo: "NEW_ADDRESS" }));
   await completeJob(session, fs2.job.id, completeSchema.parse({}));
 
-  // 8. Pickup fee; no more rent once pickup is scheduled before the next period
-  const pu = await scheduleJob(session, rentalId, scheduleSchema.parse({ type: "PICKUP", date: today }));
-  const pickupLine = await owner.invoiceLine.findFirst({ where: { jobId: pu.job.id, voidedAt: null } });
+  // 8. Pickup and end-of-rental proration (1–10 days → 1/3, 11–20 → 2/3, 21+ → full)
+  const month3 = addMonths(today, 2);
+  const credits = () => owner.invoiceLine.findMany({ where: { rentalId, kind: "CREDIT", voidedAt: null } });
+  const pickupInv = async (jobId: string) => {
+    const l = await owner.invoiceLine.findFirstOrThrow({ where: { jobId, kind: "PICKUP", voidedAt: null } });
+    return owner.invoice.findUniqueOrThrow({ where: { id: l.invoiceId } });
+  };
+  // 8a. Month 2 already paid, pickup 15 days in → 2/3 used → 1/3 credited off the pickup fee
+  const pa = await scheduleJob(session, rentalId, scheduleSchema.parse({ type: "PICKUP", date: addDays(month2, 15) }));
+  const pickupLine = await owner.invoiceLine.findFirst({ where: { jobId: pa.job.id, kind: "PICKUP", voidedAt: null } });
   ok("pickup fee $95 billed", pickupLine?.kind === "PICKUP" && pickupLine.amountCents === 9500);
-  await runBilling(owner, company.id, addDays(addMonths(today, 2), -1));
+  let cr = await credits();
+  ok("paid month, pickup on day 15 → 1/3 ($61.67) credited", cr.length === 1 && cr[0].amountCents === -6167, cr.map((c) => c.amountCents));
+  ok("pickup invoice reduced to $33.33", (await pickupInv(pa.job.id)).totalCents === 3333);
+  // 8b. Pickup moved into month 3 → month 2 full again; month 3 billed at 1/3 (not paid yet)
+  await rescheduleJob(session, pa.job.id, rescheduleSchema.parse({ date: addDays(month3, 5), durationMinutes: 60 }));
+  ok("moving the pickup later removes the credit", (await credits()).length === 0 && (await pickupInv(pa.job.id)).totalCents === 9500);
+  await runBilling(owner, company.id, addDays(month3, -7));
+  let m3 = await owner.invoiceLine.findFirst({ where: { rentalId, kind: "RENT", voidedAt: null, billingKey: `rent:${rentalId}:${month3}` } });
+  ok("unpaid last month, pickup on day 5 → 1/3 charged ($61.67)", m3?.amountCents === 6167 && /1\/3/.test(m3.description), m3 && [m3.amountCents, m3.description]);
+  const summary = await finalRentSummary(owner, company.id, rentalId);
+  ok("rental page shows 1/3 for the last period", summary?.thirds === 1 && summary.refundDueCents === 0, summary);
+  // 8c. Pickup cancelled → month 3 back to full price
+  await cancelJob(session, pa.job.id);
+  m3 = await owner.invoiceLine.findFirst({ where: { rentalId, kind: "RENT", voidedAt: null, billingKey: `rent:${rentalId}:${month3}` } });
+  ok("cancelling the pickup restores the full month", m3?.amountCents === 18500 && !/1\/3/.test(m3.description), m3?.amountCents);
+  // 8d. Pickup tomorrow (before month 2 starts): month 3 dropped, paid month 2 fully credited;
+  //     credit stops at the pickup invoice's total and the rest shows as a refund due
+  //     (tomorrow, so the pickup gets its own invoice rather than joining today's redelivery one)
+  const pu = await scheduleJob(session, rentalId, scheduleSchema.parse({ type: "PICKUP", date: tomorrow }));
+  ok("unpaid month after the pickup is dropped", (await owner.invoiceLine.count({ where: { rentalId, kind: "RENT", voidedAt: null } })) === 1);
+  cr = await credits();
+  ok("credit capped at the $95 pickup fee", cr.length === 1 && cr[0].amountCents === -9500, cr.map((c) => c.amountCents));
+  const zeroInv = await pickupInv(pu.job.id);
+  ok("pickup invoice fully covered by the credit counts as paid", zeroInv.totalCents === 0 && zeroInv.status === "PAID", [zeroInv.totalCents, zeroInv.status]);
+  const s2 = await finalRentSummary(owner, company.id, rentalId);
+  ok("refund due $90 shown (185 paid − 95 credited)", s2?.refundDueCents === 9000, s2);
+  await runBilling(owner, company.id, addDays(month3, -1));
   ok("no rent for a month that starts after the pickup", (await owner.invoiceLine.count({ where: { rentalId, kind: "RENT", voidedAt: null } })) === 1);
 
   // 9. Manual invoice, add/remove charges

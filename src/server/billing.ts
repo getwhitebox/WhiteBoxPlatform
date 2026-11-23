@@ -112,7 +112,8 @@ export async function recalcInvoice(db: Db, companyId: string, invoiceId: string
   // Nothing left to charge: void it, keeping the amounts it had for the record.
   if (empty) return db.invoice.update({ where: { id: invoiceId }, data: { status: "VOID", voidedAt: new Date(), voidReason: "All charges were removed." } });
   const totals = computeTotals(inv.lines, await taxSettings(db, companyId));
-  const paid = inv.paidCents >= totals.totalCents && totals.totalCents > 0;
+  // Paid in full – or nothing to pay because a credit covers it all.
+  const paid = inv.paidCents >= totals.totalCents && (totals.totalCents > 0 || inv.lines.length > 0);
   return db.invoice.update({
     where: { id: invoiceId },
     data: { ...totals, status: paid ? "PAID" : "OPEN", paidAt: paid ? (inv.paidAt ?? new Date()) : null },
@@ -341,8 +342,146 @@ export async function runBilling(db: Db, companyId: string, todayIso: string) {
       next = after;
     }
     await db.rental.update({ where: { id: r.id }, data: { nextBillDate: toDate(next) } });
+    // Pickup inside a period just billed: charge only the 1/3 or 2/3 used.
+    if (pickup) await settleFinalRent(db, companyId, r.id);
   }
   return { rentals: rentals.length, charges };
+}
+
+// ------------------------------------------------ end-of-rental proration ---
+//
+// The last period is charged in thirds, by days from the period's first day
+// to the pickup day: 1–10 days → 1/3, 11–20 → 2/3, 21+ → full. Pickup on the
+// first day itself → nothing. Only at the END of a rental (docs/PLAN.md 9).
+//   • Not paid yet → that rent charge is lowered.
+//   • Already paid → a credit for the unused part goes on the pickup invoice
+//     (never below zero); anything left over is shown as a refund due.
+
+/** Thirds of the period to charge (0–3). Exported for tests. */
+export function prorateThirds(periodStartIso: string, pickupIso: string) {
+  const days = Math.round((toDate(pickupIso).getTime() - toDate(periodStartIso).getTime()) / 86_400_000);
+  if (days <= 0) return 0;
+  if (days <= 10) return 1;
+  if (days <= 20) return 2;
+  return 3;
+}
+
+const THIRDS_WORD = ["", "1/3", "2/3", ""];
+const shortDay = (iso: string) => toDate(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const SUFFIX = / \((?:1\/3|2\/3) of the period – picked up [^)]*\)$/;
+
+/** The pickup day that ends this rental: the actual one, else the scheduled trip. */
+async function pickupDateOf(db: Db, companyId: string, rentalId: string) {
+  const r = await db.rental.findFirst({
+    where: { id: rentalId, companyId },
+    select: {
+      status: true,
+      endDate: true,
+      jobs: { where: { type: "PICKUP", status: { in: ["SCHEDULED", "EN_ROUTE"] }, archivedAt: null }, select: { scheduledDate: true }, take: 1 },
+    },
+  });
+  if (!r) return null;
+  if (r.status === "ENDED" && r.endDate) return isoOf(r.endDate);
+  return r.jobs[0] ? isoOf(r.jobs[0].scheduledDate) : null;
+}
+
+const isUnpaid = (inv: { status: string; paidCents: number; paymentPendingAt: Date | null }) =>
+  inv.status === "OPEN" && inv.paidCents === 0 && !inv.paymentPendingAt;
+
+/** What the final period should cost, line by line. */
+async function finalRentPlan(db: Db, companyId: string, rentalId: string) {
+  const pickupIso = await pickupDateOf(db, companyId, rentalId);
+  const lines = await db.invoiceLine.findMany({
+    where: { companyId, rentalId, kind: "RENT", voidedAt: null, periodStart: { not: null }, invoice: { status: { not: "VOID" } } },
+    include: { invoice: { select: { id: true, status: true, paidCents: true, paymentPendingAt: true } } },
+  });
+  return {
+    pickupIso,
+    lines: lines.map((l) => {
+      const start = isoOf(l.periodStart!);
+      const end = l.periodEnd ? isoOf(l.periodEnd) : start;
+      const thirds = pickupIso && pickupIso <= end ? prorateThirds(start, pickupIso) : 3;
+      const full = l.unitCents * l.quantity;
+      return { line: l, thirds, targetCents: Math.round((full * thirds) / 3), unpaid: isUnpaid(l.invoice) };
+    }),
+  };
+}
+
+/**
+ * Re-prices the last period after a pickup is scheduled, moved, cancelled or
+ * done. Safe to run any number of times. Returns the refund still due (cents).
+ */
+export async function settleFinalRent(db: Db, companyId: string, rentalId: string) {
+  const { pickupIso, lines } = await finalRentPlan(db, companyId, rentalId);
+  const touched = new Set<string>();
+  let credit = 0;
+  for (const { line, thirds, targetCents, unpaid } of lines) {
+    if (!unpaid) {
+      credit += Math.max(0, line.amountCents - targetCents);
+      continue;
+    }
+    const base = line.description.replace(SUFFIX, "");
+    const description = thirds === 1 || thirds === 2 ? `${base} (${THIRDS_WORD[thirds]} of the period – picked up ${shortDay(pickupIso!)})` : base;
+    if (thirds === 0) {
+      // Leaving before this period starts: drop it, and let the daily run
+      // bill it again if the pickup is later cancelled.
+      await db.invoiceLine.update({ where: { id: line.id }, data: { voidedAt: new Date() } });
+      await db.rental.updateMany({ where: { id: rentalId, nextBillDate: { gt: line.periodStart! } }, data: { nextBillDate: line.periodStart! } });
+    } else if (line.amountCents !== targetCents || line.description !== description) {
+      await db.invoiceLine.update({ where: { id: line.id }, data: { amountCents: targetCents, description } });
+    } else continue;
+    touched.add(line.invoice.id);
+  }
+  for (const id of touched) await recalcInvoice(db, companyId, id);
+
+  // Credit for paid-up storage that won't be used: re-placed each time.
+  await removeUnpaidCharges(db, companyId, { rentalId, kinds: ["CREDIT"] });
+  const kept = await db.invoiceLine.aggregate({ where: { companyId, rentalId, kind: "CREDIT", voidedAt: null }, _sum: { amountCents: true } });
+  let remaining = credit + (kept._sum.amountCents ?? 0); // kept credits are negative
+  if (remaining > 0 && pickupIso) {
+    const pickupLine = await db.invoiceLine.findFirst({
+      where: { companyId, rentalId, kind: "PICKUP", voidedAt: null, invoice: { status: "OPEN", paidCents: 0, paymentPendingAt: null } },
+      include: { invoice: { include: { lines: { where: { voidedAt: null } } } }, rental: { select: { container: { select: { unitNumber: true } } } } },
+    });
+    if (pickupLine) {
+      const room = pickupLine.invoice.lines.reduce((s, l) => s + l.amountCents, 0);
+      const amount = Math.min(remaining, room);
+      if (amount > 0) {
+        await db.invoiceLine.create({
+          data: {
+            companyId,
+            invoiceId: pickupLine.invoiceId,
+            rentalId,
+            kind: "CREDIT",
+            description: `Credit: unused storage already paid for – box ${pickupLine.rental?.container.unitNumber ?? ""}`.trim(),
+            quantity: 1,
+            unitCents: -amount,
+            amountCents: -amount,
+            taxCategory: "RENTAL",
+            sortOrder: pickupLine.invoice.lines.length,
+          },
+        });
+        await recalcInvoice(db, companyId, pickupLine.invoiceId);
+        remaining -= amount;
+      }
+    }
+  }
+  return { refundDueCents: Math.max(0, remaining) };
+}
+
+/** Read-only: how the last period is priced and any refund due (for the rental page). */
+export async function finalRentSummary(db: Db, companyId: string, rentalId: string) {
+  const { pickupIso, lines } = await finalRentPlan(db, companyId, rentalId);
+  if (!pickupIso) return null;
+  const last = lines.find((l) => l.thirds < 3);
+  const paidOver = lines.filter((l) => !l.unpaid).reduce((s, l) => s + Math.max(0, l.line.amountCents - l.targetCents), 0);
+  const credits = await db.invoiceLine.aggregate({ where: { companyId, rentalId, kind: "CREDIT", voidedAt: null }, _sum: { amountCents: true } });
+  return {
+    pickupIso,
+    thirds: last ? last.thirds : null,
+    creditedCents: -(credits._sum.amountCents ?? 0),
+    refundDueCents: Math.max(0, paidOver + (credits._sum.amountCents ?? 0)),
+  };
 }
 
 // ---------------------------------------------------------------- payments ---

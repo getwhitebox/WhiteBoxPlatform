@@ -844,6 +844,7 @@ enum InvoiceLineKind {
   CLEANING
   DAMAGE
   OTHER
+  CREDIT // negative line: unused storage already paid for (end-of-rental proration)
 }
 
 /// How a line is treated for sales tax (each company sets which are taxed).
