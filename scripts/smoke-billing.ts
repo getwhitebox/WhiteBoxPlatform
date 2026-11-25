@@ -16,6 +16,8 @@ import { cancelJob, completeJob, completeSchema, rescheduleJob, rescheduleSchema
 import { addDays, addMonths, applyOutcome, computeTotals, finalRentSummary, nextPeriodStart, prorateThirds, runBilling } from "../src/server/billing";
 import { recordPayment, paymentSchema, voidInvoice, createManualInvoice, manualInvoiceSchema, removeInvoiceLine, addInvoiceLine, lineSchema, composeInvoiceEmail } from "../src/server/invoices";
 import { verifyStripeSignature } from "../src/lib/payments/stripe";
+import { lineTax, normCity, rateOn } from "../src/server/tax";
+import { salesTaxReport } from "../src/server/tax-settings";
 
 const owner = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 const ok = (label: string, cond: boolean, extra?: unknown) => {
@@ -41,9 +43,17 @@ async function main() {
   ok("proration: 1 and 10 days in → 1/3", prorateThirds("2026-12-05", "2026-12-06") === 1 && prorateThirds("2026-12-05", "2026-12-15") === 1);
   ok("proration: 11 and 20 days in → 2/3", prorateThirds("2026-12-05", "2026-12-16") === 2 && prorateThirds("2026-12-05", "2026-12-25") === 2);
   ok("proration: 21+ days in → full", prorateThirds("2026-12-05", "2026-12-26") === 3 && prorateThirds("2026-12-28", "2027-01-20") === 3);
-  const lines = [{ amountCents: 28000, taxCategory: "SERVICE" as const }, { amountCents: 18500, taxCategory: "RENTAL" as const }];
-  ok("no tax by default", computeTotals(lines, { taxRateBps: 0, taxRentals: false, taxServices: false }).taxCents === 0);
-  ok("tax on rentals only leaves the first service untaxed", computeTotals(lines, { taxRateBps: 675, taxRentals: true, taxServices: false }).taxCents === 1249);
+  const lines = [{ amountCents: 28000, taxCategory: "SERVICE" as const, taxRateMilli: 6750 }, { amountCents: 18500, taxCategory: "RENTAL" as const, taxRateMilli: 6750 }];
+  ok("no tax by default", computeTotals(lines, { taxRentals: false, taxServices: false, taxIncluded: false }).taxCents === 0);
+  ok("tax on rentals only leaves the first service untaxed", computeTotals(lines, { taxRentals: true, taxServices: false, taxIncluded: false }).taxCents === 1249);
+  const incl = computeTotals(lines, { taxRentals: true, taxServices: false, taxIncluded: true });
+  ok("tax-included: $185 at 6.75% holds $11.70 tax, total stays $465", incl.taxCents === 1170 && incl.totalCents === 46500 && incl.subtotalCents === 45330, incl);
+  const mixed = computeTotals([{ amountCents: 18500, taxCategory: "RENTAL", taxRateMilli: 6750 }, { amountCents: 18500, taxCategory: "RENTAL", taxRateMilli: 7080 }], { taxRentals: true, taxServices: false, taxIncluded: false });
+  ok("each line taxed at its own area's rate (6.75% + 7.08%)", mixed.lineTaxes[0] === 1249 && mixed.lineTaxes[1] === 1310, mixed.lineTaxes);
+  ok("city names tidied for matching", normCity("Saint George") === "st george" && normCity(" St.  George ") === "st george");
+  const book = { taxRentals: true, taxServices: false, taxIncluded: false, fallbackMilli: 0, areas: [{ id: "a", name: "X", code: "1", cities: ["X"], rates: [{ rateMilli: 7000, from: "2026-10-01" }, { rateMilli: 6000, from: "2026-04-01" }] }] };
+  ok("rate follows its start date (old charges keep the old rate)", rateOn(book, "a", "2026-09-30") === 6000 && rateOn(book, "a", "2026-10-01") === 7000);
+  ok("lineTax: added on top vs included", lineTax(10000, 7000, false) === 700 && lineTax(10700, 7000, true) === 700);
 
   // ---- webhook signature check ----
   const secret = "whsec_test_only";
@@ -107,6 +117,11 @@ async function main() {
   ok("monthly billing starts one month after delivery", rental.nextBillDate?.toISOString().slice(0, 10) === month2, rental.nextBillDate);
   ok("still only one first invoice after delivery", (await firstLines()).length === 1);
 
+  // Sales tax on for the rest of the test: rentals taxed, prices include tax
+  // (restored at the end).
+  savedTax = { taxRentals: company.taxRentals, taxServices: company.taxServices, taxIncluded: company.taxIncluded, id: company.id };
+  await owner.company.update({ where: { id: company.id }, data: { taxRentals: true, taxServices: false, taxIncluded: true } });
+
   // 5. Billing run: nothing yet today; 7 days before month 2 → rent invoice
   const before = await runBilling(owner, company.id, today);
   ok("billing run today: nothing due yet", (await owner.invoiceLine.count({ where: { rentalId, kind: "RENT" } })) === 0, before);
@@ -115,6 +130,14 @@ async function main() {
   const rent = await owner.invoiceLine.findMany({ where: { rentalId, kind: "RENT", voidedAt: null }, include: { invoice: true } });
   ok("month 2 billed 7 days early, due on the anniversary", rent.length === 1 && rent[0].invoice.dueDate.toISOString().slice(0, 10) === month2);
   ok("month 2 is a $185 rental line", rent[0]?.amountCents === 18500 && rent[0]?.taxCategory === "RENTAL");
+  const rentArea = rent[0]?.taxAreaId ? await owner.taxArea.findUnique({ where: { id: rent[0].taxAreaId } }) : null;
+  ok("rent taxed where the box is (St George job site → 27-020)", rentArea?.code === "27-020", rentArea?.code);
+  ok("tax-included rent: $185 still $185, $11.70 of it is tax at 6.75%", rent[0]?.taxRateMilli === 6750 && rent[0]?.taxCents === 1170 && rent[0]?.invoice.totalCents === 18500 && rent[0]?.invoice.taxIncluded, [rent[0]?.taxRateMilli, rent[0]?.taxCents, rent[0]?.invoice.totalCents]);
+  const firstLine = (await firstLines())[0];
+  ok("first invoice (delivery + first month) is a service: not taxed", firstLine?.taxCents === 0 && firstLine.invoice.taxCents === 0);
+  const report = await salesTaxReport(session, runDay.slice(0, 7), true);
+  const sg = report.rows.find((r) => r.code === "27-020");
+  ok("sales tax report lists St. George with the tax", Boolean(sg) && sg!.taxCents >= 1170 && sg!.taxableCents >= 17330, sg);
   await runBilling(owner, company.id, runDay);
   ok("running billing twice doesn't double-bill", (await owner.invoiceLine.count({ where: { rentalId, kind: "RENT", voidedAt: null } })) === 1);
   rental = await owner.rental.findUniqueOrThrow({ where: { id: rentalId } });
@@ -139,6 +162,8 @@ async function main() {
   const fs1 = await scheduleJob(session, rentalId, scheduleSchema.parse({ type: "FROM_STORAGE", date: tomorrow, deliverTo: "NEW_ADDRESS" }));
   const redel = await owner.invoiceLine.findFirst({ where: { jobId: fs1.job.id, voidedAt: null }, include: { invoice: true } });
   ok("redelivery fee $125 billed as a service", redel?.kind === "REDELIVERY" && redel.amountCents === 12500 && redel.taxCategory === "SERVICE");
+  const redelArea = redel?.taxAreaId ? await owner.taxArea.findUnique({ where: { id: redel.taxAreaId } }) : null;
+  ok("redelivery placed at the NEW address (Hurricane 27-008), untaxed service", redelArea?.code === "27-008" && redel?.taxRateMilli === 7080 && redel.taxCents === 0, [redelArea?.code, redel?.taxRateMilli]);
   await cancelJob(session, fs1.job.id);
   const redelInv = await owner.invoice.findUniqueOrThrow({ where: { id: redel!.invoiceId } });
   ok("cancelling the trip voids its unpaid redelivery invoice", redelInv.status === "VOID");
@@ -190,7 +215,7 @@ async function main() {
   await addInvoiceLine(session, manualId, lineSchema.parse({ description: "Damage – dented door", amount: "150", kind: "DAMAGE" }));
   let manual = await owner.invoice.findUniqueOrThrow({ where: { id: manualId }, include: { lines: true } });
   ok("manual invoice totals $225", manual.totalCents === 22500);
-  await removeInvoiceLine(session, manualId, manual.lines[0].id);
+  await removeInvoiceLine(session, manualId, manual.lines.find((l) => l.kind === "CLEANING")!.id);
   manual = await owner.invoice.findUniqueOrThrow({ where: { id: manualId }, include: { lines: true } });
   ok("removing a charge updates the total", manual.totalCents === 15000);
   await voidInvoice(session, manualId, "Smoke test");
@@ -204,4 +229,14 @@ async function main() {
   if (b.status !== "RETIRED") await changeStatus(session, box.id, { toStatus: "RETIRED", note: "Billing smoke test finished" });
 }
 
-main().catch((e) => { console.error("ERROR", e); process.exitCode = 1; }).finally(() => voidTestInvoices(owner).finally(() => owner.$disconnect()));
+let savedTax: { id: string; taxRentals: boolean; taxServices: boolean; taxIncluded: boolean } | null = null;
+const restoreTax = async () => {
+  if (savedTax) {
+    const { id, ...data } = savedTax;
+    await owner.company.update({ where: { id }, data });
+  }
+};
+
+main()
+  .catch((e) => { console.error("ERROR", e); process.exitCode = 1; })
+  .finally(() => restoreTax().finally(() => voidTestInvoices(owner).finally(() => owner.$disconnect())));

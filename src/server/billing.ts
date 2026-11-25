@@ -15,7 +15,8 @@
 import "server-only";
 import { randomBytes } from "node:crypto";
 import type { Db } from "@/lib/db";
-import type { InvoiceLineKind, PaymentMethod, RatePeriod, TaxCategory } from "@/generated/prisma/client";
+import type { InvoiceLineKind, PaymentMethod, RatePeriod, RentalLocation, TaxCategory } from "@/generated/prisma/client";
+import { areaFor, isTaxable, lineTax, placeContext, rateOn } from "@/server/tax";
 import type { PaymentOutcome } from "@/lib/payments";
 
 // ------------------------------------------------------------------ dates ---
@@ -70,21 +71,29 @@ export type ChargeLine = {
   periodStart?: string | null;
   periodEnd?: string | null;
   billingKey?: string | null;
+  /** Where the box is for sales tax. Default: the rental's current place, else the job site. */
+  place?: RentalLocation;
 };
 
-type TaxSettings = { taxRateBps: number; taxRentals: boolean; taxServices: boolean };
+type TotalsSettings = { taxRentals: boolean; taxServices: boolean; taxIncluded: boolean };
 
-/** Subtotal, tax and total for a set of lines. Exported for tests. */
-export function computeTotals(lines: { amountCents: number; taxCategory: TaxCategory }[], tax: TaxSettings) {
-  const subtotalCents = lines.reduce((s, l) => s + l.amountCents, 0);
-  const taxable = lines
-    .filter((l) => (l.taxCategory === "RENTAL" && tax.taxRentals) || (l.taxCategory === "SERVICE" && tax.taxServices))
-    .reduce((s, l) => s + l.amountCents, 0);
-  const taxCents = Math.round((taxable * tax.taxRateBps) / 10000);
-  return { subtotalCents, taxCents, totalCents: subtotalCents + taxCents };
+/**
+ * Subtotal, tax and total for a set of lines; each line taxed at its own
+ * area's rate. With tax-included prices the total is the sum of the lines and
+ * the tax is the part of it that is tax. Exported for tests.
+ */
+export function computeTotals(lines: { amountCents: number; taxCategory: TaxCategory; taxRateMilli: number }[], s: TotalsSettings) {
+  const lineTaxes = lines.map((l) => (isTaxable(l.taxCategory, s) ? lineTax(l.amountCents, l.taxRateMilli, s.taxIncluded) : 0));
+  const sum = lines.reduce((t, l) => t + l.amountCents, 0);
+  const taxCents = lineTaxes.reduce((t, x) => t + x, 0);
+  return s.taxIncluded
+    ? { subtotalCents: sum - taxCents, taxCents, totalCents: sum, lineTaxes }
+    : { subtotalCents: sum, taxCents, totalCents: sum + taxCents, lineTaxes };
 }
 
-const lineData = (companyId: string, l: ChargeLine, sortOrder: number) => ({
+type LineTax = { taxAreaId: string | null; taxRateMilli: number };
+
+const lineData = (companyId: string, l: ChargeLine, sortOrder: number, tax: LineTax) => ({
   companyId,
   kind: l.kind,
   description: l.description,
@@ -97,21 +106,35 @@ const lineData = (companyId: string, l: ChargeLine, sortOrder: number) => ({
   periodStart: l.periodStart ? toDate(l.periodStart) : null,
   periodEnd: l.periodEnd ? toDate(l.periodEnd) : null,
   billingKey: l.billingKey ?? null,
+  taxAreaId: tax.taxAreaId,
+  taxRateMilli: tax.taxRateMilli,
   sortOrder,
 });
 
-async function taxSettings(db: Db, companyId: string): Promise<TaxSettings> {
-  return db.company.findUniqueOrThrow({ where: { id: companyId }, select: { taxRateBps: true, taxRentals: true, taxServices: true } });
+/** Sales tax area and rate for each charge: where the box is, on the charge's date. */
+export async function placeCharges(db: Db, companyId: string, projectId: string | null, issueIso: string, lines: ChargeLine[]): Promise<LineTax[]> {
+  const rentalIds = [...new Set(lines.map((l) => l.rentalId).filter((x): x is string => Boolean(x)))];
+  const { book, site, rentals } = await placeContext(db, companyId, projectId, rentalIds);
+  return lines.map((l) => {
+    const rental = l.rentalId ? rentals.get(l.rentalId) : undefined;
+    const place = l.place ?? rental?.location ?? "SITE";
+    const taxAreaId = areaFor(book, place, site, rental?.storageLocation?.city);
+    return { taxAreaId, taxRateMilli: rateOn(book, taxAreaId, l.periodStart ?? issueIso) };
+  });
 }
 
-/** Recompute an invoice's totals from its (non-voided) lines and payments. */
+/** Recompute an invoice's totals (and each line's tax) from its non-voided lines. */
 export async function recalcInvoice(db: Db, companyId: string, invoiceId: string) {
   const inv = await db.invoice.findFirstOrThrow({ where: { id: invoiceId, companyId }, include: { lines: { where: { voidedAt: null } } } });
   if (inv.status === "VOID") return inv;
   const empty = inv.lines.length === 0 && inv.paidCents === 0;
   // Nothing left to charge: void it, keeping the amounts it had for the record.
   if (empty) return db.invoice.update({ where: { id: invoiceId }, data: { status: "VOID", voidedAt: new Date(), voidReason: "All charges were removed." } });
-  const totals = computeTotals(inv.lines, await taxSettings(db, companyId));
+  const c = await db.company.findUniqueOrThrow({ where: { id: companyId }, select: { taxRentals: true, taxServices: true } });
+  const { lineTaxes, ...totals } = computeTotals(inv.lines, { ...c, taxIncluded: inv.taxIncluded });
+  for (const [i, l] of inv.lines.entries()) {
+    if (l.taxCents !== lineTaxes[i]) await db.invoiceLine.update({ where: { id: l.id }, data: { taxCents: lineTaxes[i] } });
+  }
   // Paid in full – or nothing to pay because a credit covers it all.
   const paid = inv.paidCents >= totals.totalCents && (totals.totalCents > 0 || inv.lines.length > 0);
   return db.invoice.update({
@@ -141,9 +164,12 @@ export async function createInvoice(
   const c = await db.company.update({
     where: { id: companyId },
     data: { nextInvoiceNumber: { increment: 1 } },
-    select: { nextInvoiceNumber: true, invoicePrefix: true, taxRateBps: true, taxRentals: true, taxServices: true },
+    select: { nextInvoiceNumber: true, invoicePrefix: true, taxRentals: true, taxServices: true, taxIncluded: true },
   });
-  const data = lines.map((l, i) => lineData(companyId, l, i));
+  const placed = await placeCharges(db, companyId, input.projectId ?? null, input.issueDate, lines);
+  const base = lines.map((l, i) => lineData(companyId, l, i, placed[i]));
+  const { lineTaxes, ...totals } = computeTotals(base, c);
+  const data = base.map((l, i) => ({ ...l, taxCents: lineTaxes[i] }));
   return db.invoice.create({
     data: {
       companyId,
@@ -152,7 +178,8 @@ export async function createInvoice(
       number: `${c.invoicePrefix}${c.nextInvoiceNumber - 1}`,
       issueDate: toDate(input.issueDate),
       dueDate: toDate(input.dueDate),
-      ...computeTotals(data, c),
+      ...totals,
+      taxIncluded: c.taxIncluded,
       payToken: randomBytes(24).toString("base64url"),
       notes: input.notes ?? null,
       createdByUserId: input.createdByUserId ?? null,
@@ -179,7 +206,8 @@ export async function addCharges(
     orderBy: { createdAt: "desc" },
   });
   if (!open) return createInvoice(db, companyId, { ...input, lines });
-  await db.invoiceLine.createMany({ data: lines.map((l, i) => ({ ...lineData(companyId, l, open._count.lines + i), invoiceId: open.id })) });
+  const placed = await placeCharges(db, companyId, input.projectId, input.issueDate, lines);
+  await db.invoiceLine.createMany({ data: lines.map((l, i) => ({ ...lineData(companyId, l, open._count.lines + i, placed[i]), invoiceId: open.id })) });
   return recalcInvoice(db, companyId, open.id);
 }
 
@@ -241,6 +269,7 @@ export async function chargeFirstInvoice(db: Db, companyId: string, rentalId: st
         description: `${r.company.firstInvoiceLabel} – box ${r.container.unitNumber}`,
         unitCents: r.rateCents + (r.deliveryFeeCents ?? 0),
         taxCategory: "SERVICE",
+        place: "SITE",
         rentalId: r.id,
         jobId: opts.jobId ?? null,
         periodStart: startIso,
@@ -283,6 +312,8 @@ export async function chargeTripFee(
         rentalId: r.id,
         jobId: job.id,
         billingKey: isRedelivery ? `redelivery:${job.id}` : `pickup:${r.id}`,
+        // Redelivery is taxed where the box is going; pickup where it is now.
+        place: isRedelivery ? (job.deliverTo === "SITE" ? "SITE" : "NEW_ADDRESS") : undefined,
       },
     ],
   });
@@ -415,9 +446,13 @@ export async function settleFinalRent(db: Db, companyId: string, rentalId: strin
   const { pickupIso, lines } = await finalRentPlan(db, companyId, rentalId);
   const touched = new Set<string>();
   let credit = 0;
+  // The credit reverses rent, so it's taxed like that rent (same place and rate).
+  let creditTax = { taxAreaId: null as string | null, taxRateMilli: 0 };
   for (const { line, thirds, targetCents, unpaid } of lines) {
     if (!unpaid) {
-      credit += Math.max(0, line.amountCents - targetCents);
+      const over = Math.max(0, line.amountCents - targetCents);
+      if (over > 0) creditTax = { taxAreaId: line.taxAreaId, taxRateMilli: line.taxRateMilli };
+      credit += over;
       continue;
     }
     const base = line.description.replace(SUFFIX, "");
@@ -458,6 +493,7 @@ export async function settleFinalRent(db: Db, companyId: string, rentalId: strin
             unitCents: -amount,
             amountCents: -amount,
             taxCategory: "RENTAL",
+            ...creditTax,
             sortOrder: pickupLine.invoice.lines.length,
           },
         });

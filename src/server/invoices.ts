@@ -15,7 +15,7 @@ import { formatDate, formatMoney, formatPhone } from "@/lib/format";
 import { payLink } from "@/lib/app-url";
 import { getPaymentProvider } from "@/lib/payments";
 import { money, todayIn } from "@/server/rentals";
-import { applyPayment, chargeFirstInvoice, createInvoice, finalRentSummary, isoOf, recalcInvoice, runBilling, type ChargeLine } from "@/server/billing";
+import { applyPayment, chargeFirstInvoice, createInvoice, finalRentSummary, isoOf, placeCharges, recalcInvoice, runBilling, type ChargeLine } from "@/server/billing";
 import type { InvoiceLineKind, Prisma } from "@/generated/prisma/client";
 
 /** Office staff (not drivers) handle billing. */
@@ -93,7 +93,7 @@ export async function getInvoice(session: Session, id: string) {
       include: {
         customer: { select: { id: true, displayName: true, email: true, phone: true } },
         project: { select: { id: true, name: true } },
-        lines: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], include: { rental: { select: { id: true } } } },
+        lines: { orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], include: { rental: { select: { id: true } }, taxArea: { select: { name: true } } } },
         payments: { orderBy: { receivedAt: "asc" } },
       },
     }),
@@ -227,8 +227,9 @@ export async function addInvoiceLine(session: Session, invoiceId: string, line: 
   return withUser(session.userId, async (db) => {
     const inv = await loadEditable(db, session, invoiceId);
     const count = await db.invoiceLine.count({ where: { invoiceId } });
+    const [tax] = await placeCharges(db, session.company.id, inv.projectId, isoOf(inv.issueDate), [toCharge(line)]);
     await db.invoiceLine.create({
-      data: { companyId: inv.companyId, invoiceId, kind: line.kind as InvoiceLineKind, description: line.description, unitCents: line.amount!, amountCents: line.amount!, taxCategory: line.taxCategory, sortOrder: count },
+      data: { companyId: inv.companyId, invoiceId, kind: line.kind as InvoiceLineKind, description: line.description, unitCents: line.amount!, amountCents: line.amount!, taxCategory: line.taxCategory, ...tax, sortOrder: count },
     });
     const after = await recalcInvoice(db, session.company.id, invoiceId);
     await audit(db, session, { action: "update", entityType: "Invoice", entityId: invoiceId, before: inv, after });
@@ -318,7 +319,7 @@ export function composeInvoiceEmail(inv: EmailInvoice) {
     `Hi ${name},`,
     `Here is invoice ${inv.number} from ${brand}.`,
     items.join("\n"),
-    [inv.taxCents ? `Sales tax: ${formatMoney(inv.taxCents)}` : null, `Amount due: ${formatMoney(balance)} by ${formatDate(inv.dueDate)}`].filter(Boolean).join("\n"),
+    [inv.taxCents ? `${inv.taxIncluded ? "Includes sales tax" : "Sales tax"}: ${formatMoney(inv.taxCents)}` : null, `Amount due: ${formatMoney(balance)} by ${formatDate(inv.dueDate)}`].filter(Boolean).join("\n"),
     `View and pay online: ${link}`,
     ...(inv.notes ? [inv.notes] : []),
     `Questions? ${phone ? `Reply to this email or call ${formatPhone(phone)}.` : "Just reply to this email."}`,
@@ -459,6 +460,7 @@ export const billingSettingsSchema = z
       .transform((v) => Math.round(Number(v) * 100)),
     taxRentals: checkbox,
     taxServices: checkbox,
+    taxIncluded: checkbox,
     payByCard: checkbox,
     payByBank: checkbox,
     invoiceFooter: optionalText(500),
@@ -471,7 +473,7 @@ export async function getBillingSettings(session: Session) {
       where: { id: session.company.id },
       select: {
         invoicePrefix: true, nextInvoiceNumber: true, billingAutoCreate: true, billingDaysBefore: true, billingAutoSend: true,
-        firstInvoiceLabel: true, taxRateBps: true, taxRentals: true, taxServices: true, payByCard: true, payByBank: true, invoiceFooter: true,
+        firstInvoiceLabel: true, taxRateBps: true, taxRentals: true, taxServices: true, taxIncluded: true, payByCard: true, payByBank: true, invoiceFooter: true,
       },
     });
     const provider = getPaymentProvider();

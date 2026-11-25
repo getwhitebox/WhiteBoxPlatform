@@ -3,11 +3,11 @@
 // =============================================================================
 import "server-only";
 import { z } from "zod";
-import { withUser } from "@/lib/db";
+import { withUser, type Db } from "@/lib/db";
 import type { Session } from "@/lib/session";
 import { formatPhone } from "@/lib/format";
 import { audit } from "@/server/audit";
-import { optionalDate, optionalText, requiredText } from "@/server/forms";
+import { optionalDate, optionalText, optionalUuid, requiredText } from "@/server/forms";
 import { OPEN_RENTAL_STATUSES } from "@/server/customers";
 import { canEditCustomers, requirePermission } from "@/server/permissions";
 import type { Prisma, ProjectStatus } from "@/generated/prisma/client";
@@ -33,6 +33,8 @@ export const jobSiteSchema = z.object({
   newCity: optionalText(100),
   newState: optionalText(50),
   newPostalCode: optionalText(20),
+  taxAreaId: optionalUuid,
+  newTaxAreaId: optionalUuid,
   accessCode: optionalText(100),
   placementInstructions: optionalText(2000),
   doorFacing: z.enum(["TOWARD_HOUSE", "TOWARD_STREET", "OTHER", ""]).optional().transform((v) => v || null),
@@ -50,6 +52,14 @@ function toData(input: JobSiteInput) {
     ...input,
     siteContactPhone: input.siteContactPhone ? formatPhone(input.siteContactPhone) : null,
   };
+}
+
+/** A chosen tax area must belong to this company (no cross-company links). */
+async function checkTaxAreas(db: Db, session: Session, input: JobSiteInput) {
+  const ids = [input.taxAreaId, input.newTaxAreaId].filter((x): x is string => Boolean(x));
+  if (!ids.length) return;
+  const n = await db.taxArea.count({ where: { id: { in: ids }, companyId: session.company.id } });
+  if (n !== new Set(ids).size) throw new Error("Choose a tax area from the list.");
 }
 
 export async function listJobSites(
@@ -174,6 +184,7 @@ export async function createJobSite(session: Session, customerId: string, input:
       select: { id: true },
     });
     if (!customer) throw new Error("Customer not found.");
+    await checkTaxAreas(db, session, input);
 
     const site = await db.project.create({
       data: { ...toData(input), customerId, companyId: session.company.id },
@@ -188,6 +199,7 @@ export async function updateJobSite(session: Session, id: string, input: JobSite
   return withUser(session.userId, async (db) => {
     const before = await db.project.findFirst({ where: { id, companyId: session.company.id } });
     if (!before) throw new Error("Job site not found.");
+    await checkTaxAreas(db, session, input);
     const after = await db.project.update({ where: { id }, data: toData(input) });
     await audit(db, session, { action: "update", entityType: "JobSite", entityId: id, before, after });
     return after;

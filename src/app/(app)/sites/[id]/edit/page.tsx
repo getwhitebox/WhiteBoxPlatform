@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { getJobSite } from "@/server/job-sites";
+import { taxAreaOptions } from "@/server/tax-settings";
 import { canEditCustomers } from "@/server/permissions";
 import { PageHeader } from "@/components/ui";
 import { updateJobSiteAction } from "../../actions";
@@ -16,6 +17,7 @@ export default async function EditJobSitePage({ params }: { params: Promise<{ id
   if (!result) notFound();
   const { site } = result;
   const c = site.customer;
+  const taxAreas = await taxAreaOptions(session);
 
   return (
     <div>
@@ -24,6 +26,7 @@ export default async function EditJobSitePage({ params }: { params: Promise<{ id
         action={updateJobSiteAction.bind(null, id)}
         cancelHref={`/sites/${id}`}
         submitLabel="Save changes"
+        taxAreas={taxAreas}
         customerAddress={{
           line1: c.addressLine1 ?? "",
           line2: c.addressLine2 ?? "",
@@ -45,6 +48,8 @@ export default async function EditJobSitePage({ params }: { params: Promise<{ id
           newCity: site.newCity,
           newState: site.newState,
           newPostalCode: site.newPostalCode,
+          taxAreaId: site.taxAreaId,
+          newTaxAreaId: site.newTaxAreaId,
           accessCode: site.accessCode,
           placementInstructions: site.placementInstructions,
           doorFacing: site.doorFacing,

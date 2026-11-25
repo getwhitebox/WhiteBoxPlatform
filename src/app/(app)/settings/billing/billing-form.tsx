@@ -16,6 +16,7 @@ export type BillingInitial = {
   taxRateBps: number;
   taxRentals: boolean;
   taxServices: boolean;
+  taxIncluded: boolean;
   payByCard: boolean;
   payByBank: boolean;
   invoiceFooter: string | null;
@@ -75,15 +76,22 @@ export function BillingSettingsForm({ action, initial }: { action: Action; initi
         </div>
       </FieldGroup>
 
-      <FieldGroup title="Sales tax" description="Check with your accountant. Services (delivery, first month, fees) and rentals (months 2 onward) can be taxed separately.">
+      <FieldGroup
+        title="Sales tax"
+        description="Check with your accountant. Each charge is taxed at the rate of the city where the box is (Settings → Sales tax). Services (delivery, first month, fees) and rentals (months 2 onward) can be taxed separately."
+      >
+        <Check name="taxIncluded" checked={checked("taxIncluded")}>
+          <strong>Prices include sales tax</strong> – customers see your even price (e.g. $185) and the tax inside it is worked out backwards. Leave off to
+          add tax on top.
+        </Check>
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField
             name="taxRate"
-            label="Tax rate (%)"
+            label="Rate when the city isn't known (%)"
             inputMode="numeric"
             defaultValue={v?.taxRate ?? (initial.taxRateBps / 100).toString()}
             error={err("taxRate")}
-            hint="0 = no sales tax"
+            hint="Used only for charges with no tax area, e.g. an invoice without a job site."
           />
         </div>
         <Check name="taxRentals" checked={checked("taxRentals")}>

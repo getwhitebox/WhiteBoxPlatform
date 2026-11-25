@@ -17,6 +17,7 @@ const SAFE_MESSAGES = [
   "only a",
   "only an",
   "choose the",
+  "choose a tax area",
   "job site is closed",
   "no new address",
   "doesn't fit",

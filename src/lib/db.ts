@@ -36,9 +36,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export async function withUser<T>(userId: string, work: (db: Db) => Promise<T>): Promise<T> {
   if (!UUID.test(userId)) throw new Error("Invalid user id");
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRawUnsafe("SET LOCAL ROLE app_user");
-    await tx.$executeRaw`SELECT set_config('app.user_id', ${userId}, true)`;
-    return work(tx);
-  });
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRawUnsafe("SET LOCAL ROLE app_user");
+      await tx.$executeRaw`SELECT set_config('app.user_id', ${userId}, true)`;
+      return work(tx);
+    },
+    // Scheduling a trip also re-prices invoices (fees, proration, sales tax),
+    // which takes many small queries – allow more than Prisma's 5 seconds.
+    { timeout: 15_000, maxWait: 10_000 },
+  );
 }

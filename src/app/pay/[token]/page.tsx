@@ -56,9 +56,9 @@ export default async function PayPage({ params, searchParams }: {
           ))}
         </ul>
         <dl className="mt-3 space-y-1 border-t border-zinc-200 pt-3 text-sm dark:border-zinc-800">
-          {inv.taxCents > 0 && (
+          {inv.taxCents !== 0 && (
             <div className="flex justify-between">
-              <dt className="text-zinc-500 dark:text-zinc-400">Sales tax</dt>
+              <dt className="text-zinc-500 dark:text-zinc-400">{inv.taxIncluded ? "Includes sales tax" : "Sales tax"}</dt>
               <dd className="tabular-nums">{formatMoney(inv.taxCents)}</dd>
             </div>
           )}

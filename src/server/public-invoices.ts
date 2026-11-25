@@ -18,7 +18,7 @@ async function findByToken(token: string) {
     where: { payToken: token },
     select: {
       id: true, companyId: true, number: true, status: true, issueDate: true, dueDate: true,
-      subtotalCents: true, taxCents: true, totalCents: true, paidCents: true, paymentPendingAt: true, paymentPendingMethod: true, notes: true,
+      subtotalCents: true, taxCents: true, taxIncluded: true, totalCents: true, paidCents: true, paymentPendingAt: true, paymentPendingMethod: true, notes: true,
       customer: { select: { displayName: true, email: true } },
       project: { select: { name: true } },
       lines: { where: { voidedAt: null }, orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }], select: { id: true, description: true, amountCents: true, periodStart: true, periodEnd: true } },

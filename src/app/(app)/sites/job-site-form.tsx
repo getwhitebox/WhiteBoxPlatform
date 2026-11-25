@@ -17,9 +17,11 @@ const STATUS_OPTIONS = [
   { value: "CANCELLED", label: "Cancelled" },
 ];
 
-export function JobSiteForm({ action, initial, customerAddress, cancelHref, submitLabel }: {
+export function JobSiteForm({ action, initial, customerAddress, cancelHref, submitLabel, taxAreas = [] }: {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
   initial?: Values;
+  /** Sales tax areas to choose from (empty list = no choice shown). */
+  taxAreas?: { id: string; name: string; code: string }[];
   /** The customer's own address, for the "same as customer" button. */
   customerAddress?: Address;
   cancelHref: string;
@@ -30,6 +32,7 @@ export function JobSiteForm({ action, initial, customerAddress, cancelHref, subm
   const v = (name: string) => state.values?.[name] ?? initial?.[name] ?? "";
   const err = (name: string) => state.fieldErrors?.[name];
   const hasNewAddress = Boolean(v("newAddressLine1") || v("newCity"));
+  const areaOptions = taxAreas.map((a) => ({ value: a.id, label: `${a.name} (${a.code})` }));
 
   function copyCustomerAddress() {
     const form = formRef.current;
@@ -83,6 +86,18 @@ export function JobSiteForm({ action, initial, customerAddress, cancelHref, subm
           <TextField className="sm:col-span-3" name="siteCity" label="City" defaultValue={v("siteCity")} />
           <TextField className="sm:col-span-1" name="siteState" label="State" defaultValue={v("siteState") || "UT"} />
           <TextField className="sm:col-span-2" name="sitePostalCode" label="ZIP" inputMode="numeric" defaultValue={v("sitePostalCode")} />
+          {taxAreas.length > 0 && (
+            <SelectField
+              className="sm:col-span-6"
+              name="taxAreaId"
+              label="Sales tax area"
+              defaultValue={v("taxAreaId")}
+              emptyLabel="Automatic (from the city)"
+              options={areaOptions}
+              hint="Choose by hand if the address is outside city limits (e.g. unincorporated Washington County)."
+              error={err("taxAreaId")}
+            />
+          )}
         </div>
       </FieldGroup>
 
@@ -99,6 +114,17 @@ export function JobSiteForm({ action, initial, customerAddress, cancelHref, subm
           <TextField className="sm:col-span-3" name="newCity" label="City" defaultValue={v("newCity")} />
           <TextField className="sm:col-span-1" name="newState" label="State" defaultValue={v("newState")} />
           <TextField className="sm:col-span-2" name="newPostalCode" label="ZIP" inputMode="numeric" defaultValue={v("newPostalCode")} />
+          {taxAreas.length > 0 && (
+            <SelectField
+              className="sm:col-span-6"
+              name="newTaxAreaId"
+              label="Sales tax area of the new address"
+              defaultValue={v("newTaxAreaId")}
+              emptyLabel="Automatic (from the city)"
+              options={areaOptions}
+              error={err("newTaxAreaId")}
+            />
+          )}
         </div>
       </details>
 

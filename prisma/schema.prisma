@@ -86,7 +86,9 @@ model Company {
   billingAutoSend   Boolean @default(false) // email invoices to customers as soon as they're created
   /// Wording of the first invoice's single line (delivery + first period, billed as a service)
   firstInvoiceLabel String  @default("Delivery and first month of storage service")
-  taxRateBps        Int     @default(0) // sales tax in hundredths of a percent: 0 = none, 675 = 6.75%
+  taxRateBps        Int     @default(0) // fallback sales tax (hundredths of a percent) when a charge has no tax area
+  /// Prices already include sales tax (worked out backwards); otherwise tax is added on top
+  taxIncluded       Boolean @default(false)
   taxRentals        Boolean @default(false) // apply the tax to rental lines (months 2 onward)
   taxServices       Boolean @default(false) // apply the tax to service lines (delivery, first month, fees)
   payByCard         Boolean @default(true)
@@ -114,6 +116,8 @@ model Company {
   notifications      Notification[]
   invoices           Invoice[]
   invoiceLines       InvoiceLine[]
+  taxAreas           TaxArea[]
+  taxRates           TaxRate[]
   payments           Payment[]
   issuePhotos        ContainerIssuePhoto[]
   maintenance        MaintenanceRecord[]
@@ -392,6 +396,9 @@ model Project {
   siteContactName       String?
   siteContactPhone      String?
   siteContactId         String?       @db.Uuid
+  /// Sales tax area of the site / new address. Empty = picked from the city automatically.
+  taxAreaId             String?       @db.Uuid
+  newTaxAreaId          String?       @db.Uuid
   startDate             DateTime?     @db.Date
   endDate               DateTime?     @db.Date
   notes                 String?
@@ -402,6 +409,8 @@ model Project {
   company          Company          @relation(fields: [companyId], references: [id])
   customer         Customer         @relation(fields: [customerId], references: [id])
   siteContact      CustomerContact? @relation(fields: [siteContactId], references: [id])
+  taxArea          TaxArea?         @relation("ProjectSiteTaxArea", fields: [taxAreaId], references: [id])
+  newTaxArea       TaxArea?         @relation("ProjectNewTaxArea", fields: [newTaxAreaId], references: [id])
   rentals          Rental[]
   jobs             Job[]
   invoices         Invoice[]
@@ -874,6 +883,7 @@ model Invoice {
   subtotalCents        Int            @default(0)
   taxCents             Int            @default(0)
   totalCents           Int            @default(0)
+  taxIncluded          Boolean        @default(false) // amounts already include the tax
   paidCents            Int            @default(0)
   /// Secret part of the customer's "view and pay" link (/pay/<token>)
   payToken             String         @unique
@@ -904,30 +914,35 @@ model Invoice {
 }
 
 model InvoiceLine {
-  id          String          @id @default(uuid(7)) @db.Uuid
-  companyId   String          @db.Uuid
-  invoiceId   String          @db.Uuid
-  rentalId    String?         @db.Uuid
-  jobId       String?         @db.Uuid
-  kind        InvoiceLineKind
-  description String
-  quantity    Int             @default(1)
-  unitCents   Int
-  amountCents Int
-  taxCategory TaxCategory     @default(SERVICE)
-  periodStart DateTime?       @db.Date
-  periodEnd   DateTime?       @db.Date // last day covered
+  id           String          @id @default(uuid(7)) @db.Uuid
+  companyId    String          @db.Uuid
+  invoiceId    String          @db.Uuid
+  rentalId     String?         @db.Uuid
+  jobId        String?         @db.Uuid
+  kind         InvoiceLineKind
+  description  String
+  quantity     Int             @default(1)
+  unitCents    Int
+  amountCents  Int
+  taxCategory  TaxCategory     @default(SERVICE)
+  periodStart  DateTime?       @db.Date
+  periodEnd    DateTime?       @db.Date // last day covered
   /// Stops the same charge being billed twice, e.g. "rent:<rental>:2026-12-14".
   /// Unique among lines that aren't voided.
-  billingKey  String?
-  sortOrder   Int             @default(0)
-  voidedAt    DateTime?       @db.Timestamptz
-  createdAt   DateTime        @default(now()) @db.Timestamptz
+  billingKey   String?
+  /// Sales tax snapshot when charged: where the box was and the rate then
+  taxAreaId    String?         @db.Uuid
+  taxRateMilli Int             @default(0) // thousandths of a percent: 6.75% = 6750
+  taxCents     Int             @default(0) // this line's share of the invoice tax
+  sortOrder    Int             @default(0)
+  voidedAt     DateTime?       @db.Timestamptz
+  createdAt    DateTime        @default(now()) @db.Timestamptz
 
-  company Company @relation(fields: [companyId], references: [id])
-  invoice Invoice @relation(fields: [invoiceId], references: [id])
-  rental  Rental? @relation(fields: [rentalId], references: [id])
-  job     Job?    @relation(fields: [jobId], references: [id])
+  company Company  @relation(fields: [companyId], references: [id])
+  invoice Invoice  @relation(fields: [invoiceId], references: [id])
+  rental  Rental?  @relation(fields: [rentalId], references: [id])
+  job     Job?     @relation(fields: [jobId], references: [id])
+  taxArea TaxArea? @relation(fields: [taxAreaId], references: [id])
 
   @@index([invoiceId])
   @@index([rentalId])
@@ -1094,4 +1109,48 @@ model AuditLog {
   @@index([companyId, createdAt])
   @@index([entityType, entityId])
   @@map("audit_log")
+}
+
+// ---------------------------------------------------------------- sales tax ---
+
+/// A sales tax jurisdiction (Utah: a "location code" such as 27-020 St. George).
+model TaxArea {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  companyId  String    @db.Uuid
+  name       String // e.g. "St. George"
+  code       String // state's location code, e.g. "27-020"
+  state      String    @default("UT")
+  /// City names that belong here (for picking the area from an address)
+  cities     String[]
+  notes      String?
+  createdAt  DateTime  @default(now()) @db.Timestamptz
+  updatedAt  DateTime  @updatedAt @db.Timestamptz
+  archivedAt DateTime? @db.Timestamptz
+
+  company         Company       @relation(fields: [companyId], references: [id])
+  rates           TaxRate[]
+  siteProjects    Project[]     @relation("ProjectSiteTaxArea")
+  newSiteProjects Project[]     @relation("ProjectNewTaxArea")
+  invoiceLines    InvoiceLine[]
+
+  @@unique([companyId, code])
+  @@map("tax_areas")
+}
+
+/// Combined sales tax rate of an area from a date on (rates change quarterly).
+model TaxRate {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  companyId     String   @db.Uuid
+  taxAreaId     String   @db.Uuid
+  rateMilli     Int // thousandths of a percent: 6.75% = 6750
+  effectiveFrom DateTime @db.Date
+  source        String? // where the rate came from
+  createdAt     DateTime @default(now()) @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id])
+  taxArea TaxArea @relation(fields: [taxAreaId], references: [id])
+
+  @@unique([taxAreaId, effectiveFrom])
+  @@index([companyId])
+  @@map("tax_rates")
 }

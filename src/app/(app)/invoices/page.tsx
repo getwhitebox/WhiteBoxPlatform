@@ -46,7 +46,14 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
             )}
           </>
         }
-        actions={<ActionButton action={runBillingAction} label="Create this month's invoices now" busyLabel="Billing…" />}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Link href="/invoices/sales-tax" className={btn.secondary}>
+              Sales tax report
+            </Link>
+            <ActionButton action={runBillingAction} label="Create this month's invoices now" busyLabel="Billing…" />
+          </div>
+        }
       />
       <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
         Invoices are created automatically: the first one when a delivery is scheduled, then each month a week before the delivery-date anniversary.

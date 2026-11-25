@@ -85,7 +85,15 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                     </Link>
                   )}
                 </td>
-                <td className="hidden py-2 pr-3 text-zinc-600 sm:table-cell dark:text-zinc-400">{TAX_CATEGORY_LABELS[l.taxCategory]}</td>
+                <td className="hidden py-2 pr-3 text-zinc-600 sm:table-cell dark:text-zinc-400">
+                  {TAX_CATEGORY_LABELS[l.taxCategory]}
+                  {(l.taxArea || l.taxCents !== 0) && (
+                    <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                      {l.taxArea?.name ?? "No tax area"} {(l.taxRateMilli / 1000).toFixed(l.taxRateMilli % 10 ? 3 : 2)}%
+                      {l.taxCents !== 0 ? ` · tax ${formatMoney(l.taxCents)}` : " · not taxed"}
+                    </span>
+                  )}
+                </td>
                 <td className="py-2 text-right tabular-nums text-zinc-900 dark:text-zinc-100">{formatMoney(l.amountCents)}</td>
                 {editable && (
                   <td className="py-2 pl-3 text-right">
@@ -96,7 +104,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             ))}
           </tbody>
           <tfoot className="text-zinc-900 dark:text-zinc-100">
-            {inv.taxCents > 0 && (
+            {inv.taxCents !== 0 && !inv.taxIncluded && (
               <>
                 <tr>
                   <td className="pt-3 text-right text-zinc-500 sm:col-span-2" colSpan={2}>Subtotal</td>
@@ -112,6 +120,12 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
               <td className="pt-2 text-right font-medium" colSpan={2}>Total</td>
               <td className="pt-2 text-right font-semibold tabular-nums">{formatMoney(inv.totalCents)}</td>
             </tr>
+            {inv.taxCents !== 0 && inv.taxIncluded && (
+              <tr>
+                <td className="text-right text-xs text-zinc-500" colSpan={2}>Includes sales tax</td>
+                <td className="text-right text-xs tabular-nums text-zinc-500">{formatMoney(inv.taxCents)}</td>
+              </tr>
+            )}
             {inv.paidCents > 0 && (
               <tr>
                 <td className="text-right text-zinc-500" colSpan={2}>Paid</td>
