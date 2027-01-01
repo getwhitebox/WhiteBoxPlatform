@@ -2,8 +2,8 @@
 // =============================================================================
 // Login, logout and password actions. These run on the server only.
 // =============================================================================
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { appUrl } from "@/lib/app-url";
 import { createSupabaseServer } from "@/lib/supabase/server";
 
 export type FormState = { error?: string; message?: string };
@@ -13,13 +13,6 @@ function systemProblemMessage(detail: string) {
     return "System setup problem: the site's Supabase publishable key doesn't match its Supabase project. This isn't your password. Please contact your administrator.";
   }
   return `System problem (${detail}). This isn't your password. Please contact your administrator.`;
-}
-
-async function siteOrigin() {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host");
-  const proto = h.get("x-forwarded-proto") ?? (host?.startsWith("localhost") ? "http" : "https");
-  return `${proto}://${host}`;
 }
 
 export async function signIn(_prev: FormState, formData: FormData): Promise<FormState> {
@@ -61,7 +54,7 @@ export async function requestPasswordReset(
 
   const supabase = await createSupabaseServer();
   const { error } = await supabase.auth.resetPasswordForEmail(email, {
-    redirectTo: `${await siteOrigin()}/auth/callback?next=/account/password`,
+    redirectTo: `${appUrl()}/auth/callback?next=/account/password`,
   });
 
   // Supabase reports success whether or not the email has an account, so an

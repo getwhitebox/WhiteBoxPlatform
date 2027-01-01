@@ -9,6 +9,13 @@ import { InvoiceBadge } from "../../invoices/invoice-badge";
 import { getCustomer } from "@/server/customers";
 import { JOB_SITE_STATUS_LABELS } from "@/server/job-sites";
 import { canEditCustomers } from "@/server/permissions";
+import { getCustomerTexts } from "@/server/texts";
+import { TextThread } from "@/components/text-thread";
+import { listContracts } from "@/server/contracts";
+import { ContractList } from "../../contracts/contract-list";
+import { markReadAction, textCustomerAction } from "../../texts/actions";
+import { Avatar } from "@/components/avatar";
+import { Icon, type IconName } from "@/components/icon";
 import { Badge, btn, Card, Details, EmptyState, PageHeader } from "@/components/ui";
 import { ConfirmButton, ContactForm, NoteForm } from "@/components/inline-forms";
 import { NotesTimeline } from "@/components/notes-timeline";
@@ -21,6 +28,8 @@ import {
 
 const SITE_TONE = { QUOTE: "amber", ACTIVE: "green", COMPLETED: "gray", CANCELLED: "gray" } as const;
 
+export const metadata = { title: "Customer" };
+
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();
@@ -30,6 +39,8 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
   const canEdit = canEditCustomers(session);
   const billing = canBill(session);
   const invoices = billing ? await listInvoicesFor(session, { customerId: id }) : [];
+  const contracts = canEdit ? await listContracts(session, id) : [];
+  const texts = await getCustomerTexts(session, customer);
   const owed = invoices.filter((i) => i.status === "OPEN").reduce((s, i) => s + i.totalCents - i.paidCents, 0);
   const today = todayIn(session.company.timeZone);
   const person = [customer.firstName, customer.lastName].filter(Boolean).join(" ");
@@ -41,11 +52,23 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
     postalCode: customer.postalCode,
   });
 
+  // Round shortcuts, like on a phone's contact card.
+  const quick: { label: string; icon: IconName; href: string }[] = [];
+  if (customer.phone) quick.push({ label: "Call", icon: "phone", href: `tel:${customer.phone}` });
+  if (texts && customer.phone) quick.push({ label: "Text", icon: "chat", href: "#texts" });
+  if (customer.email) quick.push({ label: "Email", icon: "mail", href: `mailto:${customer.email}` });
+  if (customer.addressLine1) quick.push({ label: "Map", icon: "pin", href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` });
+
   return (
     <div className="space-y-4">
       <PageHeader
         back={{ href: "/customers", label: "Customers" }}
-        title={customer.displayName}
+        title={
+          <span className="flex items-center gap-3">
+            <Avatar name={customer.displayName} size="lg" />
+            <span className="min-w-0 break-words">{customer.displayName}</span>
+          </span>
+        }
         subtitle={
           <span className="flex flex-wrap items-center gap-2">
             {customer.category && <Badge>{customer.category.name}</Badge>}
@@ -63,7 +86,6 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
                 <ConfirmButton
                   action={archiveCustomerAction.bind(null, id, false)}
                   label="Restore"
-                  confirm="Restore this customer to the active list?"
                   className={btn.secondary}
                 />
               ) : (
@@ -78,6 +100,19 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         }
       />
 
+      {quick.length > 0 && (
+        <nav aria-label={`Contact ${customer.displayName}`} className="flex gap-2 sm:gap-4">
+          {quick.map((a) => (
+            <a key={a.label} href={a.href} {...(a.href.startsWith("https") ? { target: "_blank", rel: "noreferrer" } : {})} className="group flex min-w-0 flex-1 flex-col items-center gap-1 rounded-2xl py-1 text-sm font-semibold text-brand-dark sm:w-20 sm:flex-none">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-brand text-white group-hover:bg-brand-dark">
+                <Icon name={a.icon} />
+              </span>
+              {a.label}
+            </a>
+          ))}
+        </nav>
+      )}
+
       <Card title="Contact details">
         <Details
           items={[
@@ -85,6 +120,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
             ["Email", customer.email && <a href={`mailto:${customer.email}`} className="underline">{customer.email}</a>],
             ["Address", address],
             ["Reminders", customer.remindersOff ? "Off – this customer doesn't get appointment reminders" : customer.email ? "On (by email)" : "No email address – reminders can't be sent"],
+            ["Texts", customer.textsStoppedAt ? "Stopped – this customer replied STOP" : customer.textsOk ? "OK to text" : "No permission to text yet"],
             ["Notes", customer.notes && <span className="whitespace-pre-wrap">{customer.notes}</span>],
           ]}
         />
@@ -109,7 +145,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
                 <Link href={`/sites/${p.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-3 hover:opacity-80">
                   <div className="min-w-0 flex-1 basis-56">
                     <p className="font-medium text-zinc-900 dark:text-zinc-100">{p.name}</p>
-                    <p className="truncate text-sm text-zinc-500 dark:text-zinc-400">
+                    <p className="truncate text-sm text-zinc-600 dark:text-zinc-400">
                       {[p.siteAddressLine1, p.siteCity].filter(Boolean).join(", ") || "No address yet"}
                       {p.customerReference && ` · Ref ${p.customerReference}`}
                     </p>
@@ -125,6 +161,36 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         )}
       </Card>
 
+      {texts && (
+        <div id="texts">
+          <Card title="Texts">
+            <TextThread
+              messages={texts.messages}
+              unread={texts.unreadId !== null}
+              blocker={customer.archivedAt ? "This customer is archived." : texts.blocker}
+              timeZone={session.company.timeZone}
+              sendAction={textCustomerAction.bind(null, id)}
+              readAction={markReadAction.bind(null, texts.unreadId ?? "")}
+            />
+          </Card>
+        </div>
+      )}
+
+      {canEdit && (
+        <Card
+          title="Contracts"
+          actions={
+            !customer.archivedAt && (
+              <Link href={`/contracts/new?customer=${id}`} className={btn.secondary}>
+                + New contract
+              </Link>
+            )
+          }
+        >
+          {contracts.length ? <ContractList contracts={contracts} timeZone={session.company.timeZone} /> : <p className="text-sm text-zinc-600 dark:text-zinc-400">No contracts yet.</p>}
+        </Card>
+      )}
+
       {billing && (
         <Card
           title={`Invoices${owed > 0 ? ` · ${formatMoney(owed)} owed` : ""}`}
@@ -135,7 +201,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
           }
         >
           {invoices.length === 0 ? (
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">No invoices yet.</p>
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">No invoices yet.</p>
           ) : (
             <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
               {invoices.map((inv) => (
@@ -157,7 +223,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
 
       <Card title={`Other contacts (${customer.contacts.length})`}>
         {customer.contacts.length === 0 ? (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">
             Add people like an office manager or site foreman, especially for contractors.
           </p>
         ) : (
@@ -167,7 +233,7 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                     {c.name}
-                    {c.title && <span className="font-normal text-zinc-500 dark:text-zinc-400"> · {c.title}</span>}
+                    {c.title && <span className="font-normal text-zinc-600 dark:text-zinc-400"> · {c.title}</span>}
                   </p>
                   <p className="text-sm text-zinc-600 dark:text-zinc-400">
                     {[c.phone, c.email].filter(Boolean).join(" · ")}

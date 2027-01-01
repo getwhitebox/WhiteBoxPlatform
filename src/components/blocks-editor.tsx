@@ -25,7 +25,7 @@ export function BlocksEditor({ blocks, onChange, label }: {
             onChange={(e) => set(i, 0, e.target.value)}
             className={`${fieldClass} w-32`}
           />
-          <span className="text-sm text-zinc-500">to</span>
+          <span className="text-sm text-zinc-600 dark:text-zinc-400">to</span>
           <input
             type="time"
             aria-label={`${label}, block ${i + 1} end`}

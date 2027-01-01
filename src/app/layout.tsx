@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -13,9 +13,12 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "White Box Platform",
+  title: { default: "White Box Platform", template: "%s · White Box" },
   description: "Business management platform for White Box Mobile Storage",
+  appleWebApp: { capable: true, title: "White Box" },
 };
+
+export const viewport: Viewport = { themeColor: "#2378b4", viewportFit: "cover" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

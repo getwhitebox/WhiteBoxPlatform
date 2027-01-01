@@ -4,16 +4,27 @@ import { requireSession } from "@/lib/session";
 import { listCategories, listCustomers } from "@/server/customers";
 import { canEditCustomers } from "@/server/permissions";
 import { fieldClass } from "@/components/form-fields";
+import { Avatar } from "@/components/avatar";
 import { Badge, btn, EmptyState, PageHeader } from "@/components/ui";
+
+export const metadata = { title: "Customers" };
+
+/** Opened from the "+" menu: choosing a customer leads straight to the new item. */
+const PICK = {
+  booking: { title: "Who is the booking for?", href: (id: string) => `/customers/${id}/sites/new` },
+  contract: { title: "Who is the contract for?", href: (id: string) => `/contracts/new?customer=${id}` },
+  invoice: { title: "Who is the invoice for?", href: (id: string) => `/invoices/new?customer=${id}` },
+};
 
 export default async function CustomersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; category?: string; archived?: string }>;
+  searchParams: Promise<{ q?: string; category?: string; archived?: string; for?: string }>;
 }) {
-  const { q = "", category = "", archived } = await searchParams;
+  const { q = "", category = "", archived, for: pickFor = "" } = await searchParams;
   const session = await requireSession();
-  const showArchived = archived === "1";
+  const pick = canEditCustomers(session) && Object.hasOwn(PICK, pickFor) ? PICK[pickFor as keyof typeof PICK] : null;
+  const showArchived = archived === "1" && !pick;
 
   const [customers, categories] = await Promise.all([
     listCustomers(session, { q, categoryId: category || undefined, showArchived }),
@@ -24,14 +35,16 @@ export default async function CustomersPage({
   return (
     <div>
       <PageHeader
-        title={showArchived ? "Archived customers" : "Customers"}
+        title={pick ? pick.title : showArchived ? "Archived customers" : "Customers"}
         subtitle={`${customers.length} ${customers.length === 1 ? "customer" : "customers"}${q || category ? " found" : ""}`}
         actions={
           canEdit && (
             <>
-              <Link href="/customers/import" className={btn.secondary}>
-                Import from Square
-              </Link>
+              {!pick && (
+                <Link href="/customers/import" className={btn.secondary}>
+                  Import from Square
+                </Link>
+              )}
               <Link href="/customers/new" className={btn.primary}>
                 + Add customer
               </Link>
@@ -49,12 +62,12 @@ export default async function CustomersPage({
           name="q"
           defaultValue={q}
           placeholder="Search name, business, phone, email, address…"
-          className={`${fieldClass} min-w-0 flex-1 basis-64`}
+          className={`${fieldClass} min-w-0 flex-1 basis-56`}
         />
         <label htmlFor="category" className="sr-only">
           Category
         </label>
-        <select id="category" name="category" defaultValue={category} className={`${fieldClass} w-auto`}>
+        <select id="category" name="category" defaultValue={category} className={`${fieldClass} w-auto!`}>
           <option value="">All categories</option>
           {categories.map((c) => (
             <option key={c.id} value={c.id}>
@@ -62,19 +75,28 @@ export default async function CustomersPage({
             </option>
           ))}
         </select>
+        {pick && <input type="hidden" name="for" value={pickFor} />}
         {showArchived && <input type="hidden" name="archived" value="1" />}
         <button type="submit" className={btn.secondary}>
           Search
         </button>
         {(q || category) && (
-          <Link href={showArchived ? "/customers?archived=1" : "/customers"} className={`${btn.link} self-center`}>
+          <Link href={pick ? `/customers?for=${pickFor}` : showArchived ? "/customers?archived=1" : "/customers"} className={`${btn.link} self-center`}>
             Clear
           </Link>
         )}
       </form>
 
       {customers.length === 0 ? (
-        <EmptyState>
+        <EmptyState
+          action={
+            canEdit && !showArchived && (
+              <Link href={q ? `/customers/new?q=${encodeURIComponent(q)}` : "/customers/new"} className={btn.primary}>
+                {q ? `+ Add “${q}”` : "+ Add customer"}
+              </Link>
+            )
+          }
+        >
           {q || category
             ? "No customers match your search."
             : showArchived
@@ -90,12 +112,13 @@ export default async function CustomersPage({
             return (
               <li key={c.id}>
                 <Link
-                  href={`/customers/${c.id}`}
+                  href={pick ? pick.href(c.id) : `/customers/${c.id}`}
                   className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-zinc-50 dark:hover:bg-zinc-800/60"
                 >
-                  <div className="min-w-0 flex-1 basis-56">
-                    <p className="truncate font-medium text-zinc-900 dark:text-zinc-100">{c.displayName}</p>
-                    <p className="truncate text-sm text-zinc-500 dark:text-zinc-400">
+                  <Avatar name={c.displayName} />
+                  <div className="min-w-0 flex-1 basis-48">
+                    <p className="truncate font-semibold text-zinc-900 dark:text-zinc-100">{c.displayName}</p>
+                    <p className="truncate text-sm text-zinc-600 dark:text-zinc-400">
                       {[c.businessName && person ? person : null, c.phone, c.city].filter(Boolean).join(" · ") ||
                         c.email ||
                         "—"}
@@ -119,7 +142,7 @@ export default async function CustomersPage({
         </ul>
       )}
 
-      <p className="mt-4 text-sm">
+      <p className={pick ? "hidden" : "mt-4 text-sm"}>
         <Link href={showArchived ? "/customers" : "/customers?archived=1"} className={btn.link}>
           {showArchived ? "← Back to current customers" : "Show archived customers"}
         </Link>

@@ -2,6 +2,7 @@
 // Small forms used inside detail pages: notes, contacts, confirm buttons.
 import { useActionState, useEffect, useRef } from "react";
 import { FormError, TextArea, TextField } from "@/components/form-fields";
+import { SubmitButton } from "@/components/submit-button";
 import { btn } from "@/components/ui";
 import type { ActionState } from "@/server/forms";
 
@@ -37,6 +38,20 @@ export function NoteForm({ action }: { action: Action }) {
   );
 }
 
+export function TextForm({ action }: { action: Action }) {
+  const [state, formAction, pending] = useActionState(action, {});
+  const ref = useResetOnSuccess(state);
+  return (
+    <form ref={ref} action={formAction} className="space-y-2">
+      <TextArea name="body" label="Send a text" rows={2} defaultValue={state.error || state.fieldErrors ? state.values?.body : ""} error={state.fieldErrors?.body} />
+      <FormError error={state.fieldErrors?.body ? undefined : state.error} />
+      <button type="submit" disabled={pending} className={btn.secondary}>
+        {pending ? "Sending…" : "Send text"}
+      </button>
+    </form>
+  );
+}
+
 export function ContactForm({ action }: { action: Action }) {
   const [state, formAction, pending] = useActionState(action, {});
   const ref = useResetOnSuccess(state);
@@ -60,25 +75,17 @@ export function ContactForm({ action }: { action: Action }) {
   );
 }
 
-/** A button that asks "Are you sure?" before running an action. */
+/** A button that runs an action. Give "confirm" only if it can't easily be undone. */
 export function ConfirmButton({ action, label, confirm, className = btn.danger }: {
   action: Action;
   label: string;
-  confirm: string;
+  confirm?: string;
   className?: string;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (
-    <form
-      action={formAction}
-      onSubmit={(e) => {
-        if (!window.confirm(confirm)) e.preventDefault();
-      }}
-      className="inline-flex flex-col items-end gap-1"
-    >
-      <button type="submit" disabled={pending} className={className}>
-        {pending ? "Working…" : label}
-      </button>
+    <form action={formAction} className="inline-flex flex-col items-end gap-1">
+      <SubmitButton label={label} pending={pending} className={className} confirm={confirm} />
       {state.error && <span className="max-w-xs text-right text-xs text-red-700 dark:text-red-300">{state.error}</span>}
     </form>
   );

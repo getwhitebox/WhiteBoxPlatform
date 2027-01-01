@@ -1,6 +1,7 @@
 "use client";
 import { useActionState, useState } from "react";
 import { FormError, SelectField, TextField, fieldClass } from "@/components/form-fields";
+import { SubmitButton } from "@/components/submit-button";
 import { btn } from "@/components/ui";
 import type { ActionState } from "@/server/forms";
 
@@ -36,16 +37,8 @@ export function ActionButton({ action, label, busyLabel = "Working…", classNam
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (
-    <form
-      action={formAction}
-      onSubmit={(e) => {
-        if (confirm && !window.confirm(confirm)) e.preventDefault();
-      }}
-      className="inline-flex flex-wrap items-center gap-2"
-    >
-      <button type="submit" disabled={pending} className={className}>
-        {pending ? busyLabel : label}
-      </button>
+    <form action={formAction} className="inline-flex flex-wrap items-center gap-2">
+      <SubmitButton label={label} busyLabel={busyLabel} pending={pending} className={className} confirm={confirm} />
       <Saved state={state} />
       {state.error && <span className="text-xs text-red-700 dark:text-red-300">{state.error}</span>}
     </form>
@@ -58,7 +51,7 @@ function ChargeRow({ i, state, required }: { i: number; state: ActionState; requ
   return (
     <div className="grid gap-2 sm:grid-cols-12">
       <TextField className="sm:col-span-6" name={`description_${i}`} label={i === 0 ? "Charge" : `Charge ${i + 1}`} required={required} placeholder="e.g. Cleaning – heavy staining" defaultValue={v("description")} error={err("description")} />
-      <TextField className="sm:col-span-2" name={`amount_${i}`} label="Amount ($)" inputMode="numeric" defaultValue={v("amount")} error={err("amount")} />
+      <TextField className="sm:col-span-2" name={`amount_${i}`} label="Amount ($)" inputMode="decimal" defaultValue={v("amount")} error={err("amount")} />
       <SelectField className="sm:col-span-2" name={`kind_${i}`} label="Type" options={KIND_OPTIONS} defaultValue={v("kind") || "OTHER"} />
       <SelectField className="sm:col-span-2" name={`taxCategory_${i}`} label="Tax as" options={TAX_OPTIONS} defaultValue={v("taxCategory") || "SERVICE"} />
     </div>
@@ -110,7 +103,7 @@ export function AddLineForm({ action }: { action: Action }) {
   return (
     <form action={formAction} className="grid gap-2 sm:grid-cols-12" key={state.message ?? "form"}>
       <TextField className="sm:col-span-5" name="description" label="Add a charge" placeholder="e.g. Damage – dented door" defaultValue={state.values?.description} error={state.fieldErrors?.description} />
-      <TextField className="sm:col-span-2" name="amount" label="Amount ($)" inputMode="numeric" defaultValue={state.values?.amount} error={state.fieldErrors?.amount} />
+      <TextField className="sm:col-span-2" name="amount" label="Amount ($)" inputMode="decimal" defaultValue={state.values?.amount} error={state.fieldErrors?.amount} />
       <SelectField className="sm:col-span-2" name="kind" label="Type" options={KIND_OPTIONS} defaultValue={state.values?.kind ?? "OTHER"} />
       <SelectField className="sm:col-span-2" name="taxCategory" label="Tax as" options={TAX_OPTIONS} defaultValue={state.values?.taxCategory ?? "SERVICE"} />
       <div className="flex items-end sm:col-span-1">
@@ -129,7 +122,7 @@ export function PaymentForm({ action, balance, today }: { action: Action; balanc
   const [state, formAction, pending] = useActionState(action, {});
   return (
     <form action={formAction} className="grid gap-2 sm:grid-cols-12">
-      <TextField className="sm:col-span-2" name="amount" label="Amount ($)" inputMode="numeric" defaultValue={state.values?.amount ?? balance} error={state.fieldErrors?.amount} />
+      <TextField className="sm:col-span-2" name="amount" label="Amount ($)" inputMode="decimal" defaultValue={state.values?.amount ?? balance} error={state.fieldErrors?.amount} />
       <SelectField
         className="sm:col-span-3"
         name="method"
@@ -180,19 +173,11 @@ export function SendForm({ action, defaultTo, sentBefore }: { action: Action; de
 export function VoidForm({ action }: { action: Action }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (
-    <form
-      action={formAction}
-      onSubmit={(e) => {
-        if (!window.confirm("Void this invoice? The customer will no longer be able to pay it.")) e.preventDefault();
-      }}
-      className="flex flex-wrap items-end gap-2"
-    >
+    <form action={formAction} className="flex flex-wrap items-end gap-2">
       <div className="min-w-64 flex-1">
         <TextField name="reason" label="Reason (optional)" />
       </div>
-      <button type="submit" disabled={pending} className={btn.danger}>
-        {pending ? "Voiding…" : "Void invoice"}
-      </button>
+      <SubmitButton label="Void invoice" busyLabel="Voiding…" pending={pending} className={btn.danger} confirm="Void this invoice? The customer will no longer be able to pay it. This can't be undone." />
       <div className="basis-full">
         <FormError error={state.error} />
       </div>
@@ -204,7 +189,7 @@ export function CopyLinkButton({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <input readOnly value={url} aria-label="Pay link" className={`${fieldClass} max-w-md text-xs`} onFocus={(e) => e.currentTarget.select()} />
+      <input readOnly value={url} aria-label="Link to copy" className={`${fieldClass} max-w-md text-xs`} onFocus={(e) => e.currentTarget.select()} />
       <button
         type="button"
         className={btn.secondary}
@@ -250,7 +235,7 @@ export function RentalBillingForm({ action, initial }: {
         <TextField
           name="redeliveryFee"
           label="Redelivery fee ($) – yard to new address"
-          inputMode="numeric"
+          inputMode="decimal"
           defaultValue={state.values?.redeliveryFee ?? initial.redeliveryFee}
           error={state.fieldErrors?.redeliveryFee}
         />

@@ -20,6 +20,8 @@ const TABS: { value: InvoiceFilter; label: string; count?: "open" | "overdue" | 
   { value: "all", label: "All" },
 ];
 
+export const metadata = { title: "Invoices" };
+
 export default async function InvoicesPage({ searchParams }: { searchParams: Promise<{ show?: string; q?: string }> }) {
   const { show = "open", q = "" } = await searchParams;
   const session = await requireSession();
@@ -55,7 +57,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
           </div>
         }
       />
-      <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
+      <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
         Invoices are created automatically: the first one when a delivery is scheduled, then each month a week before the delivery-date anniversary.
         For a one-off charge (cleaning, damage), open the customer and choose “New invoice”.
       </p>
@@ -81,7 +83,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
       </form>
 
       {invoices.length === 0 ? (
-        <EmptyState>No invoices here.</EmptyState>
+        <EmptyState action={<Link href="/invoices?show=all" className={btn.secondary}>Show all invoices</Link>}>No invoices match this view.</EmptyState>
       ) : (
         <ul className="divide-y divide-zinc-200 overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-200 dark:divide-zinc-800 dark:bg-zinc-900 dark:ring-zinc-800">
           {invoices.map((inv) => (
@@ -90,7 +92,7 @@ export default async function InvoicesPage({ searchParams }: { searchParams: Pro
                 <span className="w-24 font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{inv.number}</span>
                 <div className="min-w-0 flex-1 basis-48">
                   <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">{inv.customer.displayName}</p>
-                  <p className="truncate text-sm text-zinc-500 dark:text-zinc-400">{inv.project?.name ?? "—"}</p>
+                  <p className="truncate text-sm text-zinc-600 dark:text-zinc-400">{inv.project?.name ?? "—"}</p>
                 </div>
                 <InvoiceBadge inv={inv} today={today} />
                 <span className="w-32 text-sm text-zinc-600 dark:text-zinc-400">

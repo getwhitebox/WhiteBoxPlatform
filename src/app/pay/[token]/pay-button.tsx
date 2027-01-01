@@ -9,7 +9,7 @@ export function PayButton({ action, label }: { action: () => Promise<PayState>; 
       <button
         type="submit"
         disabled={pending}
-        className="w-full rounded-xl bg-zinc-900 px-4 py-3 text-base font-semibold text-white hover:bg-zinc-800 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white"
+        className="w-full min-h-12 rounded-full bg-brand px-4 py-3 text-base font-semibold text-white hover:bg-brand-dark disabled:opacity-60"
       >
         {pending ? "Opening secure payment page…" : label}
       </button>

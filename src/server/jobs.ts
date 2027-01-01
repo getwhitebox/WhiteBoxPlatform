@@ -17,10 +17,11 @@ import type { Session } from "@/lib/session";
 import { audit } from "@/server/audit";
 import { optionalText } from "@/server/forms";
 import { canEditCustomers, canReportIssues, requirePermission } from "@/server/permissions";
-import { deliverFromStorageTx, endRentalTx, markDeliveredTx, moveToStorageTx, todayIn } from "@/server/rentals";
+import { deliverFromStorageTx, endRentalTx, markDeliveredTx, moveToStorageTx, dateIn, todayIn } from "@/server/rentals";
 import type { JobType, Prisma, RentalLocation, RentalStatus } from "@/generated/prisma/client";
 import { checkBlocks, fitsInBlocks, formatBlocks, parseBlocks, parseWeek, sortBlocks, type Block, type WeekHours } from "@/lib/hours";
 import { WEEKDAY_LABELS, formatTime } from "@/lib/labels";
+import { parseJobPhotos, saveJobPhotosTx } from "@/server/job-photos";
 import { chargeFirstInvoice, chargeTripFee, removeUnpaidCharges, settleFinalRent } from "@/server/billing";
 
 export const RENTAL_JOB_TYPES = ["DELIVERY", "TO_STORAGE", "FROM_STORAGE", "PICKUP"] as const;
@@ -209,7 +210,7 @@ async function companyYard(db: Db, session: Session, yardId: string | null) {
     if (!y) throw new Error("That yard doesn't belong to this company.");
     return y.id;
   }
-  const first = await db.location.findFirst({ where: { companyId: session.company.id, archivedAt: null }, orderBy: { name: "asc" } });
+  const first = await db.location.findFirst({ where: { companyId: session.company.id, archivedAt: null }, orderBy: [{ currentContainers: { _count: "desc" } }, { name: "asc" }] });
   return first?.id ?? null;
 }
 
@@ -394,12 +395,50 @@ export const completeSchema = z.object({
   note: optionalText(1000),
 });
 
-/** Driver/office: the trip happened. Moves the box and closes the job. */
-export async function completeJob(session: Session, jobId: string, input: z.infer<typeof completeSchema>) {
+export const insideCheckSchema = z
+  .object({
+    method: z.enum(["LOOKED_INSIDE", "CUSTOMER_CONFIRMED"], "Choose how you checked."),
+    confirmedBy: optionalText(120),
+  })
+  .refine((v) => v.method === "LOOKED_INSIDE" || v.confirmedBy, { path: ["confirmedBy"], message: "Enter the name of the person who checked." });
+
+/** Safety: record that no person or animal is inside the box. */
+export async function recordInsideCheck(session: Session, jobId: string, input: z.infer<typeof insideCheckSchema>) {
   requirePermission(canReportIssues(session));
   return withUser(session.userId, async (db) => {
     const job = await loadOpenJob(db, session, jobId);
+    if (job.type === "DELIVERY" && input.method !== "LOOKED_INSIDE") throw new Error("This box is empty, so look inside it yourself.");
+    await db.insideCheck.create({
+      data: {
+        companyId: session.company.id,
+        jobId,
+        method: input.method,
+        confirmedBy: input.method === "CUSTOMER_CONFIRMED" ? input.confirmedBy : null,
+        checkedByUserId: session.userId,
+      },
+    });
+    return job.rentalId;
+  });
+}
+
+/** A check only counts on the day it was made (a rescheduled trip needs a new one). */
+export const checkedToday = (check: { createdAt: Date } | undefined | null, timeZone: string) =>
+  Boolean(check && dateIn(timeZone, check.createdAt) === todayIn(timeZone));
+
+/** Driver/office: the trip happened. Moves the box and closes the job. */
+export async function completeJob(
+  session: Session,
+  jobId: string,
+  input: z.infer<typeof completeSchema>,
+  rawPhotos: FormDataEntryValue[] = [],
+) {
+  requirePermission(canReportIssues(session));
+  const photos = parseJobPhotos(rawPhotos, session.company.id, jobId);
+  return withUser(session.userId, async (db) => {
+    const job = await loadOpenJob(db, session, jobId);
     if (!job.rentalId) throw new Error("This trip isn't linked to a rental.");
+    const check = await db.insideCheck.findFirst({ where: { jobId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    if (!checkedToday(check, session.company.timeZone)) throw new Error("Do the inside check first: make sure no person or animal is in the box.");
     const move = {
       date: todayIn(session.company.timeZone),
       cleanliness: input.cleanliness,
@@ -428,6 +467,7 @@ export async function completeJob(session: Session, jobId: string, input: z.infe
       where: { id: jobId },
       data: { status: "COMPLETED", completedAt: new Date(), completedByUserId: session.userId },
     });
+    await saveJobPhotosTx(db, session, job, photos);
     return job.rentalId;
   });
 }
@@ -435,6 +475,11 @@ export async function completeJob(session: Session, jobId: string, input: z.infe
 // ------------------------------------------------------------------ reads ---
 
 const jobInclude = {
+  insideChecks: {
+    orderBy: { createdAt: "desc" },
+    take: 1,
+    select: { method: true, confirmedBy: true, createdAt: true, checkedBy: { select: { fullName: true, email: true } } },
+  },
   container: { select: { id: true, unitNumber: true } },
   fromLocation: { select: { name: true, addressLine1: true, city: true, state: true, postalCode: true } },
   toLocation: { select: { name: true, addressLine1: true, city: true, state: true, postalCode: true } },
@@ -467,7 +512,7 @@ const jobInclude = {
       siteContactName: true,
       siteContactPhone: true,
       doorFacing: true,
-      customer: { select: { id: true, displayName: true, phone: true } },
+      customer: { select: { id: true, displayName: true, phone: true, email: true } },
     },
   },
 } satisfies Prisma.JobInclude;
@@ -529,11 +574,24 @@ export async function countUpcoming(session: Session) {
     const todayCount = await db.job.count({
       where: { companyId: session.company.id, archivedAt: null, status: { in: [...OPEN_JOB] }, scheduledDate: new Date(`${today}T00:00:00Z`) },
     });
-    const overdue = await db.job.count({
+    const late = await db.job.aggregate({
       where: { companyId: session.company.id, archivedAt: null, status: { in: [...OPEN_JOB] }, scheduledDate: { lt: new Date(`${today}T00:00:00Z`) } },
+      _count: { _all: true },
+      _min: { scheduledDate: true },
     });
-    return { today: todayCount, overdue };
+    return { today: todayCount, overdue: late._count._all, oldestOverdue: late._min.scheduledDate?.toISOString().slice(0, 10) ?? null };
   });
+}
+
+/** The next 90 days: which are closed, how many trips they have, and the next working day. */
+export async function getComingDays(session: Session) {
+  const today = todayIn(session.company.timeZone);
+  const dates = Array.from({ length: 90 }, (_, i) => new Date(Date.parse(`${today}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
+  const [settings, changed, trips] = await Promise.all([getScheduleSettings(session), listOverrides(session, today, dates[89]), countByDay(session, today, dates[89])]);
+  const days = Object.fromEntries(
+    dates.map((d) => [d, { closed: (changed[d] ?? settings.hours[String(new Date(`${d}T00:00:00Z`).getUTCDay())] ?? []).length === 0, trips: trips[d] ?? 0 }]),
+  );
+  return { days, nextWorkDay: dates.slice(1).find((d) => !days[d].closed) ?? today };
 }
 
 /** One-off hour changes between two dates (for the week strip). */

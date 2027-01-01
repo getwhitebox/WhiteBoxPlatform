@@ -7,6 +7,8 @@ import { Badge, Card, PageHeader } from "@/components/ui";
 import { saveBillingSettingsAction } from "../../invoices/actions";
 import { BillingSettingsForm } from "./billing-form";
 
+export const metadata = { title: "Billing settings" };
+
 export default async function BillingSettingsPage() {
   const session = await requireSession();
   if (!canManageSettings(session)) redirect("/");

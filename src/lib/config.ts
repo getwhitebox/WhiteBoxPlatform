@@ -68,7 +68,7 @@ export function configProblemPage(problems: ConfigProblem[]) {
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Setup problem</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;line-height:1.5">
 <h1>Site setup problem</h1>
-<p>The site can't start because of these settings (Vercel → Settings → Environments → Production):</p>
+<p>The site can't start because of these settings (hosting site → Environment):</p>
 <ul>${items}</ul>
 <p>After fixing them, redeploy the site.</p>
 </body></html>`;

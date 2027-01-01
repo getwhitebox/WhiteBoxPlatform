@@ -77,6 +77,9 @@ model Company {
   remindOnMyWay   Boolean @default(true)
   reminderReplyTo String? // where customer replies go, e.g. the office email
   reminderPhone   String? // phone number shown in reminders
+  /// Number customers get texts from, as +1XXXXXXXXXX. Empty = no texting. Replies to it belong to this company.
+  textNumber      String? @unique
+  remindByText    Boolean @default(true) // also text reminders to customers who agreed to texts
 
   // Invoicing (see docs/PLAN.md 9 – Invoicing)
   invoicePrefix     String  @default("INV-")
@@ -120,6 +123,17 @@ model Company {
   taxRates           TaxRate[]
   payments           Payment[]
   issuePhotos        ContainerIssuePhoto[]
+  jobPhotos          JobPhoto[]
+  insideChecks       InsideCheck[]
+  textMessages       TextMessage[]
+  contractTemplates  ContractTemplate[]
+  contracts          Contract[]
+  contractEvents     ContractEvent[]
+  bankConnections    BankConnection[]
+  bankAccounts       BankAccount[]
+  bankCategories     BankCategory[]
+  bankTransactions   BankTransaction[]
+  bankRules          BankRule[]
   maintenance        MaintenanceRecord[]
   rentals            Rental[]
   jobs               Job[]
@@ -202,15 +216,17 @@ model User {
   updatedAt       DateTime  @updatedAt @db.Timestamptz
   archivedAt      DateTime? @db.Timestamptz
 
-  memberships     Membership[]
-  employee        Employee?
-  containerEvents ContainerEvent[]      @relation("EventRecordedBy")
-  issuesReported  ContainerIssue[]      @relation("IssueReportedBy")
-  issuesResolved  ContainerIssue[]      @relation("IssueResolvedBy")
-  photosUploaded  ContainerIssuePhoto[] @relation("PhotoUploadedBy")
-  jobsCompleted   Job[]                 @relation("JobCompletedBy")
-  activityNotes   ActivityNote[]
-  auditEntries    AuditLog[]
+  memberships       Membership[]
+  employee          Employee?
+  containerEvents   ContainerEvent[]      @relation("EventRecordedBy")
+  issuesReported    ContainerIssue[]      @relation("IssueReportedBy")
+  issuesResolved    ContainerIssue[]      @relation("IssueResolvedBy")
+  photosUploaded    ContainerIssuePhoto[] @relation("PhotoUploadedBy")
+  jobPhotosUploaded JobPhoto[]            @relation("JobPhotoUploadedBy")
+  insideChecks      InsideCheck[]
+  jobsCompleted     Job[]                 @relation("JobCompletedBy")
+  activityNotes     ActivityNote[]
+  auditEntries      AuditLog[]
 
   @@map("users")
 }
@@ -300,35 +316,40 @@ enum CustomerStatus {
 }
 
 model Customer {
-  id           String         @id @default(uuid(7)) @db.Uuid
-  companyId    String         @db.Uuid
-  brandId      String?        @db.Uuid
-  categoryId   String?        @db.Uuid
-  status       CustomerStatus @default(ACTIVE)
-  displayName  String // how the customer appears in lists
-  firstName    String?
-  lastName     String?
-  businessName String? // for remodelers and contractors
-  email        String?
-  phone        String?
-  addressLine1 String?
-  addressLine2 String?
-  city         String?
-  state        String?
-  postalCode   String?
-  country      String         @default("US")
-  notes        String?
-  remindersOff Boolean        @default(false) // don't send appointment reminders
-  createdAt    DateTime       @default(now()) @db.Timestamptz
-  updatedAt    DateTime       @updatedAt @db.Timestamptz
-  archivedAt   DateTime?      @db.Timestamptz
+  id             String         @id @default(uuid(7)) @db.Uuid
+  companyId      String         @db.Uuid
+  brandId        String?        @db.Uuid
+  categoryId     String?        @db.Uuid
+  status         CustomerStatus @default(ACTIVE)
+  displayName    String // how the customer appears in lists
+  firstName      String?
+  lastName       String?
+  businessName   String? // for remodelers and contractors
+  email          String?
+  phone          String?
+  addressLine1   String?
+  addressLine2   String?
+  city           String?
+  state          String?
+  postalCode     String?
+  country        String         @default("US")
+  notes          String?
+  remindersOff   Boolean        @default(false) // don't send appointment reminders
+  textsOk        Boolean        @default(false) // customer agreed to get texts
+  textsOkAt      DateTime?      @db.Timestamptz
+  textsStoppedAt DateTime?      @db.Timestamptz // replied STOP; only their own START undoes it
+  createdAt      DateTime       @default(now()) @db.Timestamptz
+  updatedAt      DateTime       @updatedAt @db.Timestamptz
+  archivedAt     DateTime?      @db.Timestamptz
 
-  company  Company           @relation(fields: [companyId], references: [id])
-  brand    Brand?            @relation(fields: [brandId], references: [id])
-  category CustomerCategory? @relation(fields: [categoryId], references: [id])
-  contacts CustomerContact[]
-  projects Project[]
-  invoices Invoice[]
+  company   Company           @relation(fields: [companyId], references: [id])
+  brand     Brand?            @relation(fields: [brandId], references: [id])
+  category  CustomerCategory? @relation(fields: [categoryId], references: [id])
+  contacts  CustomerContact[]
+  projects  Project[]
+  invoices  Invoice[]
+  texts     TextMessage[]
+  contracts Contract[]
 
   @@index([companyId])
   @@index([companyId, displayName])
@@ -414,6 +435,7 @@ model Project {
   rentals          Rental[]
   jobs             Job[]
   invoices         Invoice[]
+  contracts        Contract[]
   containersOnSite Container[]
   containerEvents  ContainerEvent[]
   containerIssues  ContainerIssue[]
@@ -799,6 +821,7 @@ model ScheduleOverride {
 enum NotificationKind {
   DAY_BEFORE
   ON_MY_WAY
+  PHOTOS // photos of a finished trip, sent from the schedule
 }
 
 enum NotificationChannel {
@@ -1029,11 +1052,59 @@ model Job {
   containerEvents  ContainerEvent[]
   notifications    Notification[]
   invoiceLines     InvoiceLine[]
+  photos           JobPhoto[]
+  insideChecks     InsideCheck[]
 
   @@index([companyId, scheduledDate])
   @@index([rentalId])
   @@index([containerId])
   @@map("jobs")
+}
+
+/// Photos the driver takes at a trip (e.g. the boxes after placing them).
+/// Stored privately under <companyId>/jobs/<jobId>/. Add-only.
+model JobPhoto {
+  id               String   @id @default(uuid(7)) @db.Uuid
+  companyId        String   @db.Uuid
+  jobId            String   @db.Uuid
+  storagePath      String   @unique
+  contentType      String
+  sizeBytes        Int
+  uploadedByUserId String?  @db.Uuid
+  createdAt        DateTime @default(now()) @db.Timestamptz
+
+  company    Company @relation(fields: [companyId], references: [id])
+  job        Job     @relation(fields: [jobId], references: [id])
+  uploadedBy User?   @relation("JobPhotoUploadedBy", fields: [uploadedByUserId], references: [id])
+
+  @@index([jobId])
+  @@index([companyId])
+  @@map("job_photos")
+}
+
+enum InsideCheckMethod {
+  LOOKED_INSIDE // the driver looked all the way inside
+  CUSTOMER_CONFIRMED // box locked; the customer checked and told the driver
+}
+
+/// Safety check that no person or animal is inside a box, required before a
+/// trip can be finished. Permanent record: can't be edited or deleted.
+model InsideCheck {
+  id              String            @id @default(uuid(7)) @db.Uuid
+  companyId       String            @db.Uuid
+  jobId           String            @db.Uuid
+  method          InsideCheckMethod
+  confirmedBy     String? // who confirmed, for CUSTOMER_CONFIRMED
+  checkedByUserId String            @db.Uuid
+  createdAt       DateTime          @default(now()) @db.Timestamptz
+
+  company   Company @relation(fields: [companyId], references: [id])
+  job       Job     @relation(fields: [jobId], references: [id])
+  checkedBy User    @relation(fields: [checkedByUserId], references: [id])
+
+  @@index([jobId])
+  @@index([companyId])
+  @@map("inside_checks")
 }
 
 // =============================================================================
@@ -1153,4 +1224,259 @@ model TaxRate {
   @@unique([taxAreaId, effectiveFrom])
   @@index([companyId])
   @@map("tax_rates")
+}
+
+// ------------------------------------------------------------------- texts ---
+
+enum TextDirection {
+  IN
+  OUT
+}
+
+enum TextStatus {
+  SENT // accepted by the texting service
+  DELIVERED
+  FAILED
+  RECEIVED // incoming
+}
+
+/// Every text to or from a customer. A conversation = one phone number.
+model TextMessage {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  companyId    String        @db.Uuid
+  customerId   String?       @db.Uuid // empty = number we don't know
+  direction    TextDirection
+  phone        String // the customer's number, +1XXXXXXXXXX
+  body         String
+  mediaCount   Int           @default(0) // pictures (kept by the texting service)
+  status       TextStatus
+  reason       String? // why it failed
+  providerId   String?       @unique // the texting service's message id
+  sentByUserId String?       @db.Uuid // empty = automatic
+  readAt       DateTime?     @db.Timestamptz // incoming: when the office marked it read
+  createdAt    DateTime      @default(now()) @db.Timestamptz
+
+  company  Company   @relation(fields: [companyId], references: [id])
+  customer Customer? @relation(fields: [customerId], references: [id])
+
+  @@index([companyId, phone, createdAt])
+  @@index([customerId])
+  @@map("text_messages")
+}
+
+// --------------------------------------------------------------- contracts ---
+
+enum ContractStatus {
+  SENT // waiting for the customer (expired = SENT and past expiresAt)
+  SIGNED
+  VOID
+}
+
+enum ContractEventType {
+  CREATED
+  EMAILED // the signing link
+  VIEWED
+  SIGNED
+  VOIDED
+  COPY_EMAILED // the signed PDF
+}
+
+/// Contract wording the office edits. Changing it never changes a contract
+/// that was already made: each contract keeps its own copy of the text.
+model ContractTemplate {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  companyId  String    @db.Uuid
+  name       String
+  body       String // see src/lib/contract-text.ts for the markup
+  createdAt  DateTime  @default(now()) @db.Timestamptz
+  updatedAt  DateTime  @updatedAt @db.Timestamptz
+  archivedAt DateTime? @db.Timestamptz
+
+  company Company @relation(fields: [companyId], references: [id])
+
+  @@index([companyId])
+  @@map("contract_templates")
+}
+
+/// One contract for one customer. The wording can't change once made, and
+/// nothing can change once signed (database trigger).
+model Contract {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  companyId       String         @db.Uuid
+  customerId      String         @db.Uuid
+  projectId       String?        @db.Uuid
+  title           String
+  body            String // final wording, details filled in
+  bodyHash        String // SHA-256 of title + body: proves which wording was signed
+  status          ContractStatus @default(SENT)
+  signToken       String         @unique // secret part of /sign/<token>
+  expiresAt       DateTime       @db.Timestamptz
+  sentTo          String?
+  signerName      String? // typed by the signer
+  signature       Json? // the signer's own drawing (pen strokes), or typed name
+  initials        Json?
+  signedAt        DateTime?      @db.Timestamptz
+  signerIp        String?
+  signerUserAgent String?
+  signedPdf       Bytes?
+  signedPdfHash   String?
+  voidReason      String?
+  createdByUserId String?        @db.Uuid
+  createdAt       DateTime       @default(now()) @db.Timestamptz
+
+  company  Company         @relation(fields: [companyId], references: [id])
+  customer Customer        @relation(fields: [customerId], references: [id])
+  project  Project?        @relation(fields: [projectId], references: [id])
+  events   ContractEvent[]
+
+  @@index([companyId, status])
+  @@index([customerId])
+  @@map("contracts")
+}
+
+/// The signing record: what happened to a contract, when and from where. Add-only.
+model ContractEvent {
+  id         String            @id @default(uuid(7)) @db.Uuid
+  companyId  String            @db.Uuid
+  contractId String            @db.Uuid
+  type       ContractEventType
+  detail     String?
+  ip         String?
+  userAgent  String?
+  createdAt  DateTime          @default(now()) @db.Timestamptz
+
+  company  Company  @relation(fields: [companyId], references: [id])
+  contract Contract @relation(fields: [contractId], references: [id])
+
+  @@index([contractId])
+  @@map("contract_events")
+}
+
+// =============================================================================
+// Bank connection: read-only transactions, for expenses, cash flow and profit.
+// Only owners and admins can see any of this (database rule, not just the app).
+// =============================================================================
+
+enum BankConnectionStatus {
+  ACTIVE
+  NEEDS_SIGN_IN // the bank wants the owner to sign in again
+  DISCONNECTED // stopped; its transactions are kept
+}
+
+/// How a category counts. See docs/SECURITY.md "Bank connection".
+enum BankTreatment {
+  EXPENSE // lowers profit
+  CUSTOMER_PAYMENT // already counted as revenue in the app, so not again
+  OTHER_INCOME // raises profit
+  NOT_PROFIT // moves cash but isn't profit: loans, owner draws, sales tax, big purchases
+  TRANSFER // between the company's own accounts: ignored
+}
+
+enum BankSortedBy {
+  AUTO // suggested from the bank's own description
+  RULE // the same business was sorted by hand before
+  HAND
+}
+
+model BankConnection {
+  id              String               @id @default(uuid(7)) @db.Uuid
+  companyId       String               @db.Uuid
+  provider        String // "plaid", or "demo" (made-up bank, never on the live site)
+  providerItemId  String               @unique
+  /// Encrypted with BANK_TOKEN_KEY. Emptied when disconnected.
+  accessTokenEnc  String?
+  institutionId   String?
+  institutionName String
+  status          BankConnectionStatus @default(ACTIVE)
+  cursor          String? // where the last update stopped
+  lastSyncedAt    DateTime?            @db.Timestamptz
+  lastProblem     String?
+  createdAt       DateTime             @default(now()) @db.Timestamptz
+  updatedAt       DateTime             @updatedAt @db.Timestamptz
+
+  company  Company       @relation(fields: [companyId], references: [id])
+  accounts BankAccount[]
+
+  @@index([companyId])
+  @@map("bank_connections")
+}
+
+model BankAccount {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  companyId         String   @db.Uuid
+  connectionId      String   @db.Uuid
+  providerAccountId String   @unique
+  name              String
+  mask              String? // last 2-4 digits; the full number is never requested
+  type              String // depository, credit, loan…
+  balanceCents      Int?
+  included          Boolean  @default(true) // counted in reports (off for personal accounts)
+  createdAt         DateTime @default(now()) @db.Timestamptz
+  updatedAt         DateTime @updatedAt @db.Timestamptz
+
+  company      Company           @relation(fields: [companyId], references: [id])
+  connection   BankConnection    @relation(fields: [connectionId], references: [id])
+  transactions BankTransaction[]
+
+  @@index([companyId])
+  @@index([connectionId])
+  @@map("bank_accounts")
+}
+
+model BankCategory {
+  id        String        @id @default(uuid(7)) @db.Uuid
+  companyId String        @db.Uuid
+  key       String // fixed name used by automatic sorting, e.g. "fuel"
+  name      String
+  treatment BankTreatment
+  sortOrder Int           @default(0)
+
+  company      Company           @relation(fields: [companyId], references: [id])
+  transactions BankTransaction[]
+  rules        BankRule[]
+
+  @@unique([companyId, key])
+  @@map("bank_categories")
+}
+
+model BankTransaction {
+  id            String        @id @default(uuid(7)) @db.Uuid
+  companyId     String        @db.Uuid
+  accountId     String        @db.Uuid
+  providerTxnId String        @unique
+  date          DateTime      @db.Date
+  amountCents   Int // above zero = money in, below zero = money out
+  description   String
+  merchantKey   String // tidied name, to recognise the same business again
+  pending       Boolean       @default(false)
+  categoryId    String?       @db.Uuid // empty = not sorted yet
+  sortedBy      BankSortedBy?
+  /// Taken back by the bank (or replaced by the final version). Not counted.
+  removedAt     DateTime?     @db.Timestamptz
+  createdAt     DateTime      @default(now()) @db.Timestamptz
+  updatedAt     DateTime      @updatedAt @db.Timestamptz
+
+  company  Company       @relation(fields: [companyId], references: [id])
+  account  BankAccount   @relation(fields: [accountId], references: [id])
+  category BankCategory? @relation(fields: [categoryId], references: [id])
+
+  @@index([companyId, date])
+  @@index([accountId])
+  @@map("bank_transactions")
+}
+
+/// "Money going to Maverik is always Fuel": made when someone sorts by hand.
+model BankRule {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  companyId   String   @db.Uuid
+  merchantKey String
+  moneyIn     Boolean
+  categoryId  String   @db.Uuid
+  updatedAt   DateTime @updatedAt @db.Timestamptz
+
+  company  Company      @relation(fields: [companyId], references: [id])
+  category BankCategory @relation(fields: [categoryId], references: [id])
+
+  @@unique([companyId, merchantKey, moneyIn])
+  @@map("bank_rules")
 }

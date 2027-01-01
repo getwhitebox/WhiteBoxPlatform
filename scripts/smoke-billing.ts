@@ -12,7 +12,7 @@ import { changeStatus } from "../src/server/containers";
 import { createCustomer, customerSchema, setCustomerArchived } from "../src/server/customers";
 import { createJobSite, jobSiteSchema } from "../src/server/job-sites";
 import { createRentals, newRentalSchema, todayIn } from "../src/server/rentals";
-import { cancelJob, completeJob, completeSchema, rescheduleJob, rescheduleSchema, scheduleJob, scheduleSchema } from "../src/server/jobs";
+import { cancelJob, completeJob, completeSchema, recordInsideCheck, rescheduleJob, rescheduleSchema, scheduleJob, scheduleSchema } from "../src/server/jobs";
 import { addDays, addMonths, applyOutcome, computeTotals, finalRentSummary, nextPeriodStart, prorateThirds, runBilling } from "../src/server/billing";
 import { recordPayment, paymentSchema, voidInvoice, createManualInvoice, manualInvoiceSchema, removeInvoiceLine, addInvoiceLine, lineSchema, composeInvoiceEmail } from "../src/server/invoices";
 import { verifyStripeSignature } from "../src/lib/payments/stripe";
@@ -111,6 +111,7 @@ async function main() {
   ok("invoice email has amount, due date and pay link", email.subject.includes("$280.00") && email.text.includes("/pay/") && email.text.startsWith("Hi Bill"));
 
   // 4. Driver completes the delivery today → monthly cycle starts from today
+  await recordInsideCheck(session, d2.job.id, { method: "LOOKED_INSIDE", confirmedBy: null });
   await completeJob(session, d2.job.id, completeSchema.parse({}));
   let rental = await owner.rental.findUniqueOrThrow({ where: { id: rentalId } });
   const month2 = addMonths(today, 1);
@@ -158,6 +159,7 @@ async function main() {
   // 7. Storage → redelivery fee on the trip from our yard; cancelling removes it
   const ts = await scheduleJob(session, rentalId, scheduleSchema.parse({ type: "TO_STORAGE", date: today }));
   ok("trip into storage has no fee", (await owner.invoiceLine.count({ where: { jobId: ts.job.id } })) === 0);
+  await recordInsideCheck(session, ts.job.id, { method: "LOOKED_INSIDE", confirmedBy: null });
   await completeJob(session, ts.job.id, completeSchema.parse({}));
   const fs1 = await scheduleJob(session, rentalId, scheduleSchema.parse({ type: "FROM_STORAGE", date: tomorrow, deliverTo: "NEW_ADDRESS" }));
   const redel = await owner.invoiceLine.findFirst({ where: { jobId: fs1.job.id, voidedAt: null }, include: { invoice: true } });
@@ -168,6 +170,7 @@ async function main() {
   const redelInv = await owner.invoice.findUniqueOrThrow({ where: { id: redel!.invoiceId } });
   ok("cancelling the trip voids its unpaid redelivery invoice", redelInv.status === "VOID");
   const fs2 = await scheduleJob(session, rentalId, scheduleSchema.parse({ type: "FROM_STORAGE", date: today, deliverTo: "NEW_ADDRESS" }));
+  await recordInsideCheck(session, fs2.job.id, { method: "LOOKED_INSIDE", confirmedBy: null });
   await completeJob(session, fs2.job.id, completeSchema.parse({}));
 
   // 8. Pickup and end-of-rental proration (1–10 days → 1/3, 11–20 → 2/3, 21+ → full)
@@ -222,6 +225,7 @@ async function main() {
   ok("unpaid manual invoice can be voided", (await owner.invoice.findUniqueOrThrow({ where: { id: manualId } })).status === "VOID");
 
   // ---- clean up ----
+  await recordInsideCheck(session, pu.job.id, { method: "LOOKED_INSIDE", confirmedBy: null });
   await completeJob(session, pu.job.id, completeSchema.parse({}));
   await owner.invoice.updateMany({ where: { customerId: cust.id, status: "OPEN" }, data: { status: "VOID", voidedAt: new Date(), voidReason: "Smoke test" } });
   await setCustomerArchived(session, cust.id, true);

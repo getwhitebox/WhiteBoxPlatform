@@ -11,6 +11,8 @@ import { optionalEmail, optionalText } from "@/server/forms";
 import { withUser, type Db } from "@/lib/db";
 import type { Session } from "@/lib/session";
 import { emailConfigured, sendEmail } from "@/lib/email";
+import { textAccountReady, toE164 } from "@/lib/sms";
+import { deliverText, textBlocker } from "@/server/texts";
 import { formatAddress, formatPhone } from "@/lib/format";
 import { DOOR_FACING_LABELS, arrivalWindow } from "@/lib/labels";
 import { canEditCustomers, requirePermission } from "@/server/permissions";
@@ -33,12 +35,12 @@ async function loadJob(db: Db, companyId: string, jobId: string) {
           siteAddressLine1: true, siteAddressLine2: true, siteCity: true, siteState: true, sitePostalCode: true,
           newAddressLine1: true, newAddressLine2: true, newCity: true, newState: true, newPostalCode: true,
           doorFacing: true,
-          customer: { select: { firstName: true, displayName: true, email: true, remindersOff: true } },
+          customer: { select: { firstName: true, id: true, displayName: true, email: true, remindersOff: true, phone: true, textsOk: true, textsStoppedAt: true } },
         },
       },
       company: {
         select: {
-          name: true, timeZone: true, remindDayBefore: true, remindOnMyWay: true, reminderReplyTo: true, reminderPhone: true,
+          name: true, timeZone: true, remindDayBefore: true, remindOnMyWay: true, reminderReplyTo: true, reminderPhone: true, textNumber: true, remindByText: true,
           brands: { where: { isDefault: true, archivedAt: null }, take: 1, select: { name: true, phone: true, email: true } },
         },
       },
@@ -102,11 +104,69 @@ export function composeReminder(j: LoadedJob, kind: NotificationKind) {
   return { subject, text, html, brand, replyTo: j.company.reminderReplyTo ?? j.company.brands[0]?.email ?? null };
 }
 
+/** The same reminder as a short text. Exported for tests. */
+export function composeReminderText(j: LoadedJob, kind: NotificationKind) {
+  const brand = j.company.brands[0]?.name ?? j.company.name;
+  const name = j.project?.customer.firstName;
+  const words = TRIP_WORDS[j.type] ?? { tomorrow: "visit", noun: "visit" };
+  const address = tripAddress(j) || "your job site";
+  const hello = `${brand}: ${name ? `Hi ${name}, ` : ""}`;
+  if (kind === "ON_MY_WAY") return `${hello}our driver is on the way to ${address}, about 30 minutes out. Reply STOP to opt out.`;
+  const window = j.plannedTime ? ` Arrival window: ${arrivalWindow(j.plannedTime, j.windowMinutes)}.` : "";
+  return `${hello}your container ${words.noun} at ${address} is tomorrow.${window} Reply here with any questions, or STOP to opt out.`;
+}
+
 /**
- * Sends one reminder (if appropriate) and logs the result. Works with either a
+ * Texts the reminder to customers who agreed to texts. Logs only real attempts:
+ * without permission, email is simply the way they're reminded.
+ */
+async function sendReminderText(db: Db, companyId: string, jobId: string, kind: NotificationKind) {
+  const j = await loadJob(db, companyId, jobId);
+  if (!j || j.archivedAt || j.status === "CANCELLED" || j.status === "COMPLETED") return "off";
+  const customer = j.project?.customer;
+  const enabled = kind === "DAY_BEFORE" ? j.company.remindDayBefore : j.company.remindOnMyWay;
+  if (!enabled || !j.company.remindByText || !j.company.textNumber || !textAccountReady()) return "off";
+  if (!customer || customer.remindersOff || textBlocker(customer)) return "off";
+
+  const since = kind === "ON_MY_WAY" ? (j.onMyWayAt ?? j.updatedAt) : j.updatedAt;
+  if (await db.notification.findFirst({ where: { jobId, kind, channel: "SMS", status: "SENT", createdAt: { gte: since } } })) return "already-sent";
+
+  const result = await deliverText(db, { companyId, from: j.company.textNumber, to: toE164(customer.phone)!, customerId: customer.id, body: composeReminderText(j, kind) });
+  await db.notification.create({
+    data: {
+      companyId, jobId, kind, channel: "SMS", status: result.status, recipient: formatPhone(customer.phone),
+      ...(result.status === "SENT" ? { providerId: result.id } : { reason: result.reason }),
+    },
+  });
+  return result.status === "SENT" ? "sent" : "failed";
+}
+
+/** Runs database work: as the signed-in person, or as the system (daily run). */
+type Run = <T>(work: (db: Db) => Promise<T>) => Promise<T>;
+
+/**
+ * One reminder by email and, if the customer agreed, by text. Each is saved on
+ * its own, so a slow or failed text can't undo the record of a sent email.
+ */
+async function sendReminder(run: Run, companyId: string, jobId: string, kind: NotificationKind) {
+  const email = await run((db) => sendReminderEmail(db, companyId, jobId, kind));
+  let text = "off";
+  try {
+    text = await run((db) => sendReminderText(db, companyId, jobId, kind));
+  } catch (e) {
+    console.error("Text reminder failed:", e);
+    text = "failed";
+  }
+  if (email === "sent" || text === "sent") return "sent";
+  if (text === "already-sent" && email === "skipped") return "already-sent";
+  return email;
+}
+
+/**
+ * Emails one reminder (if appropriate) and logs the result. Works with either a
  * signed-in person's connection or the system connection (daily job).
  */
-export async function sendReminder(db: Db, companyId: string, jobId: string, kind: NotificationKind) {
+async function sendReminderEmail(db: Db, companyId: string, jobId: string, kind: NotificationKind) {
   const j = await loadJob(db, companyId, jobId);
   if (!j || j.archivedAt || j.status === "CANCELLED" || j.status === "COMPLETED") return "skipped";
 
@@ -115,7 +175,7 @@ export async function sendReminder(db: Db, companyId: string, jobId: string, kin
 
   // Don't send the same reminder twice for the same version of the trip.
   const already = await db.notification.findFirst({
-    where: { jobId, kind, status: "SENT", createdAt: { gte: kind === "ON_MY_WAY" ? (j.onMyWayAt ?? j.updatedAt) : j.updatedAt } },
+    where: { jobId, kind, channel: "EMAIL", status: "SENT", createdAt: { gte: kind === "ON_MY_WAY" ? (j.onMyWayAt ?? j.updatedAt) : j.updatedAt } },
   });
   if (already) return "already-sent";
 
@@ -151,13 +211,19 @@ export async function sendReminder(db: Db, companyId: string, jobId: string, kin
 
 /** Day-before reminders for all of one company's trips on `dateIso`. */
 export async function sendDayBeforeForCompany(db: Db, companyId: string, dateIso: string) {
-  const jobs = await db.job.findMany({
-    where: { companyId, archivedAt: null, status: { in: ["SCHEDULED", "EN_ROUTE"] }, scheduledDate: new Date(`${dateIso}T00:00:00Z`) },
-    select: { id: true },
-  });
+  return sendDayBefore((work) => work(db), companyId, dateIso);
+}
+
+async function sendDayBefore(run: Run, companyId: string, dateIso: string) {
+  const jobs = await run((db) =>
+    db.job.findMany({
+      where: { companyId, archivedAt: null, status: { in: ["SCHEDULED", "EN_ROUTE"] }, scheduledDate: new Date(`${dateIso}T00:00:00Z`) },
+      select: { id: true },
+    }),
+  );
   const counts: Record<string, number> = {};
   for (const j of jobs) {
-    const r = await sendReminder(db, companyId, j.id, "DAY_BEFORE");
+    const r = await sendReminder(run, companyId, j.id, "DAY_BEFORE");
     counts[r] = (counts[r] ?? 0) + 1;
   }
   return { trips: jobs.length, ...counts };
@@ -166,13 +232,14 @@ export async function sendDayBeforeForCompany(db: Db, companyId: string, dateIso
 /** Office button: send tomorrow's reminders now (only ones not already sent). */
 export async function sendDayBeforeNow(session: Session, dateIso: string) {
   requirePermission(canEditCustomers(session));
-  return withUser(session.userId, (db) => sendDayBeforeForCompany(db, session.company.id, dateIso));
+  // One transaction per message, so a busy day can't time out half way.
+  return sendDayBefore((work) => withUser(session.userId, work), session.company.id, dateIso);
 }
 
 /** After "On my way" is saved. Never throws: a failed email mustn't undo the tap. */
 export async function sendOnMyWay(session: Session, jobId: string) {
   try {
-    return await withUser(session.userId, (db) => sendReminder(db, session.company.id, jobId, "ON_MY_WAY"));
+    return await sendReminder((work) => withUser(session.userId, work), session.company.id, jobId, "ON_MY_WAY");
   } catch (e) {
     console.error("On-my-way reminder failed:", e);
     return "failed";
@@ -186,7 +253,7 @@ export async function listNotificationsForJobs(session: Session, jobIds: string[
     db.notification.findMany({
       where: { companyId: session.company.id, jobId: { in: jobIds } },
       orderBy: { createdAt: "desc" },
-      select: { jobId: true, kind: true, status: true, reason: true, createdAt: true, recipient: true },
+      select: { jobId: true, kind: true, channel: true, status: true, reason: true, createdAt: true, recipient: true },
     }),
   );
 }
@@ -198,9 +265,9 @@ export async function getReminderSettings(session: Session) {
   return withUser(session.userId, async (db) => {
     const c = await db.company.findUniqueOrThrow({
       where: { id: session.company.id },
-      select: { remindDayBefore: true, remindOnMyWay: true, reminderReplyTo: true, reminderPhone: true },
+      select: { remindDayBefore: true, remindOnMyWay: true, reminderReplyTo: true, reminderPhone: true, textNumber: true, remindByText: true },
     });
-    return { ...c, emailReady: emailConfigured() };
+    return { ...c, emailReady: emailConfigured(), textReady: textAccountReady() && Boolean(c.textNumber), textAccount: textAccountReady() };
   });
 }
 
@@ -214,6 +281,10 @@ export const reminderSettingsSchema = z.object({
   remindOnMyWay: checkbox,
   reminderReplyTo: optionalEmail,
   reminderPhone: optionalText(40),
+  remindByText: checkbox,
+  textNumber: optionalText(40)
+    .refine((v) => !v || toE164(v) !== null, "Enter a 10-digit US number.")
+    .transform((v) => toE164(v)),
 });
 
 export async function saveReminderSettings(session: Session, input: z.infer<typeof reminderSettingsSchema>, canManage: boolean) {

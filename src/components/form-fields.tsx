@@ -1,8 +1,12 @@
 // Form inputs with labels and error messages.
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
+import { FieldError } from "@/components/form-errors";
 
+export { FormError } from "@/components/form-errors";
+
+// 16px text on phones: anything smaller makes iPhones zoom in when you tap a field.
 export const fieldClass =
-  "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 outline-none focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-300";
+  "min-h-11 w-full rounded-xl border border-zinc-500 bg-white px-3 py-2 text-base text-zinc-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand/40 aria-invalid:border-red-600 aria-invalid:ring-1 aria-invalid:ring-red-600 md:min-h-10 md:text-sm dark:bg-zinc-950 dark:text-zinc-100";
 
 type Common = {
   name: string;
@@ -14,20 +18,23 @@ type Common = {
   className?: string;
 };
 
-function Wrapper({ name, label, error, hint, required, className = "", children }: Common & { children: ReactNode }) {
+const describedBy = (id: string, p: Common) => (p.error?.length ? `${id}-error` : p.hint ? `${id}-hint` : undefined);
+
+function Wrapper({ id, label, error, hint, required, className = "", children }: Common & { id: string; children: ReactNode }) {
   return (
     <div className={`space-y-1 ${className}`}>
-      <label htmlFor={name} className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
+      <label htmlFor={id} className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
         {label}
-        {required && <span className="text-red-600"> *</span>}
+        {required && (
+          <span className="text-red-700 dark:text-red-300">
+            <span aria-hidden="true"> *</span>
+            <span className="sr-only"> (required)</span>
+          </span>
+        )}
       </label>
       {children}
-      {hint && !error && <p className="text-xs text-zinc-500 dark:text-zinc-400">{hint}</p>}
-      {error?.map((e) => (
-        <p key={e} className="text-xs text-red-700 dark:text-red-300">
-          {e}
-        </p>
-      ))}
+      {hint && !error?.length && <p id={`${id}-hint`} className="text-xs text-zinc-600 dark:text-zinc-400">{hint}</p>}
+      {error?.length ? <FieldError fieldId={id} errors={error} /> : null}
     </div>
   );
 }
@@ -36,23 +43,31 @@ export function TextField(
   props: Common & {
     type?: string;
     autoComplete?: string;
-    inputMode?: "text" | "tel" | "email" | "numeric";
+    inputMode?: "text" | "tel" | "email" | "numeric" | "decimal";
     placeholder?: string;
+    /** Give both to control the text from outside. */
+    value?: string;
+    onValue?: (value: string) => void;
+    /** id of a <datalist> with suggestions */
+    list?: string;
   },
 ) {
-  const { name, defaultValue, error, type = "text", autoComplete, inputMode, placeholder, required } = props;
+  const id = useId();
+  const { name, defaultValue, error, type = "text", autoComplete, inputMode, placeholder, required, value, onValue, list } = props;
   return (
-    <Wrapper {...props}>
+    <Wrapper {...props} id={id}>
       <input
-        id={name}
+        id={id}
         name={name}
         type={type}
-        defaultValue={defaultValue ?? ""}
+        list={list}
+        {...(onValue ? { value: value ?? "", onChange: (e: React.ChangeEvent<HTMLInputElement>) => onValue(e.target.value) } : { defaultValue: defaultValue ?? "" })}
         autoComplete={autoComplete}
         inputMode={inputMode}
         placeholder={placeholder}
         required={required}
-        aria-invalid={error ? true : undefined}
+        aria-invalid={error?.length ? true : undefined}
+        aria-describedby={describedBy(id, props)}
         className={fieldClass}
       />
     </Wrapper>
@@ -60,16 +75,18 @@ export function TextField(
 }
 
 export function TextArea(props: Common & { rows?: number; placeholder?: string }) {
+  const id = useId();
   const { name, defaultValue, error, rows = 3, placeholder } = props;
   return (
-    <Wrapper {...props}>
+    <Wrapper {...props} id={id}>
       <textarea
-        id={name}
+        id={id}
         name={name}
         rows={rows}
         defaultValue={defaultValue ?? ""}
         placeholder={placeholder}
-        aria-invalid={error ? true : undefined}
+        aria-invalid={error?.length ? true : undefined}
+        aria-describedby={describedBy(id, props)}
         className={fieldClass}
       />
     </Wrapper>
@@ -79,14 +96,16 @@ export function TextArea(props: Common & { rows?: number; placeholder?: string }
 export function SelectField(
   props: Common & { options: { value: string; label: string }[]; emptyLabel?: string },
 ) {
+  const id = useId();
   const { name, defaultValue, error, options, emptyLabel } = props;
   return (
-    <Wrapper {...props}>
+    <Wrapper {...props} id={id}>
       <select
-        id={name}
+        id={id}
         name={name}
         defaultValue={defaultValue ?? ""}
-        aria-invalid={error ? true : undefined}
+        aria-invalid={error?.length ? true : undefined}
+        aria-describedby={describedBy(id, props)}
         className={fieldClass}
       >
         {emptyLabel !== undefined && <option value="">{emptyLabel}</option>}
@@ -100,22 +119,13 @@ export function SelectField(
   );
 }
 
-export function FormError({ error }: { error?: string }) {
-  if (!error) return null;
-  return (
-    <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
-      {error}
-    </p>
-  );
-}
-
 export function FieldGroup({ title, children, description }: { title: string; description?: string; children: ReactNode }) {
   return (
-    <fieldset className="space-y-3 rounded-2xl bg-white p-5 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
+    <fieldset className="space-y-3 rounded-2xl bg-white p-4 sm:p-5 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
       <legend className="sr-only">{title}</legend>
       <div>
         <h2 className="font-medium text-zinc-900 dark:text-zinc-100">{title}</h2>
-        {description && <p className="text-sm text-zinc-500 dark:text-zinc-400">{description}</p>}
+        {description && <p className="text-sm text-zinc-600 dark:text-zinc-400">{description}</p>}
       </div>
       {children}
     </fieldset>

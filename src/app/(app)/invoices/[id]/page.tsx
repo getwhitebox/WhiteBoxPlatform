@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
 import { PAYMENT_METHOD_LABELS, TAX_CATEGORY_LABELS } from "@/lib/labels";
+import { longDay, receivedDay } from "@/lib/revenue";
 import { payLink } from "@/lib/app-url";
 import { emailConfigured } from "@/lib/email";
 import { canBill, getInvoice } from "@/server/invoices";
@@ -13,6 +14,10 @@ import { Card, Details, PageHeader } from "@/components/ui";
 import { addLineAction, recordPaymentAction, removeLineAction, sendInvoiceAction, voidInvoiceAction } from "../actions";
 import { ActionButton, AddLineForm, CopyLinkButton, PaymentForm, SendForm, VoidForm } from "../invoice-forms";
 import { InvoiceBadge } from "../invoice-badge";
+import { LocalLinkNote } from "@/components/local-link-note";
+import { textInvoiceAction } from "../../texts/actions";
+
+export const metadata = { title: "Invoice" };
 
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -62,7 +67,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
       <Card title="Charges">
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs text-zinc-500 dark:text-zinc-400">
+            <tr className="text-left text-xs text-zinc-600 dark:text-zinc-400">
               <th className="pb-2 font-normal">Description</th>
               <th className="hidden pb-2 font-normal sm:table-cell">Tax as</th>
               <th className="pb-2 text-right font-normal">Amount</th>
@@ -75,12 +80,12 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 <td className="py-2 pr-3 text-zinc-900 dark:text-zinc-100">
                   {l.description}
                   {l.periodStart && l.periodEnd && (
-                    <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                    <span className="block text-xs text-zinc-600 dark:text-zinc-400">
                       {formatDate(l.periodStart)} – {formatDate(l.periodEnd)}
                     </span>
                   )}
                   {l.rental && (
-                    <Link href={`/rentals/${l.rental.id}`} className="block text-xs text-zinc-500 underline dark:text-zinc-400">
+                    <Link href={`/rentals/${l.rental.id}`} className="block text-xs text-zinc-600 underline dark:text-zinc-400">
                       View rental
                     </Link>
                   )}
@@ -88,7 +93,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 <td className="hidden py-2 pr-3 text-zinc-600 sm:table-cell dark:text-zinc-400">
                   {TAX_CATEGORY_LABELS[l.taxCategory]}
                   {(l.taxArea || l.taxCents !== 0) && (
-                    <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                    <span className="block text-xs text-zinc-600 dark:text-zinc-400">
                       {l.taxArea?.name ?? "No tax area"} {(l.taxRateMilli / 1000).toFixed(l.taxRateMilli % 10 ? 3 : 2)}%
                       {l.taxCents !== 0 ? ` · tax ${formatMoney(l.taxCents)}` : " · not taxed"}
                     </span>
@@ -97,7 +102,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
                 <td className="py-2 text-right tabular-nums text-zinc-900 dark:text-zinc-100">{formatMoney(l.amountCents)}</td>
                 {editable && (
                   <td className="py-2 pl-3 text-right">
-                    <ActionButton action={removeLineAction.bind(null, inv.id, l.id)} label="Remove" className={`text-xs underline text-zinc-500`} confirm="Remove this charge from the invoice?" />
+                    <ActionButton action={removeLineAction.bind(null, inv.id, l.id)} label="Remove" className={`text-xs underline text-zinc-600 dark:text-zinc-400`} confirm="Remove this charge from the invoice?" />
                   </td>
                 )}
               </tr>
@@ -107,11 +112,11 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             {inv.taxCents !== 0 && !inv.taxIncluded && (
               <>
                 <tr>
-                  <td className="pt-3 text-right text-zinc-500 sm:col-span-2" colSpan={2}>Subtotal</td>
+                  <td className="pt-3 text-right text-zinc-600 dark:text-zinc-400 sm:col-span-2" colSpan={2}>Subtotal</td>
                   <td className="pt-3 text-right tabular-nums">{formatMoney(inv.subtotalCents)}</td>
                 </tr>
                 <tr>
-                  <td className="text-right text-zinc-500" colSpan={2}>Sales tax</td>
+                  <td className="text-right text-zinc-600 dark:text-zinc-400" colSpan={2}>Sales tax</td>
                   <td className="text-right tabular-nums">{formatMoney(inv.taxCents)}</td>
                 </tr>
               </>
@@ -122,13 +127,13 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
             </tr>
             {inv.taxCents !== 0 && inv.taxIncluded && (
               <tr>
-                <td className="text-right text-xs text-zinc-500" colSpan={2}>Includes sales tax</td>
-                <td className="text-right text-xs tabular-nums text-zinc-500">{formatMoney(inv.taxCents)}</td>
+                <td className="text-right text-xs text-zinc-600 dark:text-zinc-400" colSpan={2}>Includes sales tax</td>
+                <td className="text-right text-xs tabular-nums text-zinc-600 dark:text-zinc-400">{formatMoney(inv.taxCents)}</td>
               </tr>
             )}
             {inv.paidCents > 0 && (
               <tr>
-                <td className="text-right text-zinc-500" colSpan={2}>Paid</td>
+                <td className="text-right text-zinc-600 dark:text-zinc-400" colSpan={2}>Paid</td>
                 <td className="text-right tabular-nums">−{formatMoney(inv.paidCents)}</td>
               </tr>
             )}
@@ -141,7 +146,7 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           </tfoot>
         </table>
         {removed.length > 0 && (
-          <p className="mt-3 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-3 text-xs text-zinc-600 dark:text-zinc-400">
             Removed: {removed.map((l) => `${l.description} (${formatMoney(l.amountCents)})`).join("; ")}
           </p>
         )}
@@ -157,13 +162,15 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
             The email shows the charges and a <strong>View and pay</strong> button. Customers pay on a secure payment page by card or bank account.
           </p>
+          <LocalLinkNote>The pay link only opens on this computer, not on a phone or for a customer.</LocalLinkNote>
           {emailConfigured() ? (
             <SendForm action={sendInvoiceAction.bind(null, inv.id)} defaultTo={inv.customer.email ?? ""} sentBefore={Boolean(inv.sentAt)} />
           ) : (
             <p className="text-sm text-amber-800 dark:text-amber-200">Email sending isn&apos;t set up on this site yet.</p>
           )}
           <div className="mt-4 space-y-1">
-            <p className="text-sm text-zinc-600 dark:text-zinc-400">Or copy the pay link to text it:</p>
+            <p className="text-sm text-zinc-600 dark:text-zinc-400">Or text the pay link (customers who agreed to texts), or copy it:</p>
+            <ActionButton action={textInvoiceAction.bind(null, inv.id)} label="Text pay link" busyLabel="Sending…" confirm="Text the pay link to this customer?" />
             <CopyLinkButton url={payLink(inv.payToken)} />
           </div>
         </Card>
@@ -171,14 +178,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
 
       <Card title="Payments">
         {inv.payments.length === 0 ? (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">No payments yet.</p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">No payments yet.</p>
         ) : (
           <ul className="mb-3 space-y-1 text-sm">
             {inv.payments.map((p) => (
               <li key={p.id} className="flex flex-wrap gap-x-3">
                 <span className="font-medium tabular-nums">{formatMoney(p.amountCents)}</span>
                 <span>{PAYMENT_METHOD_LABELS[p.method]}{p.provider ? ` (online)` : ""}</span>
-                <span className="text-zinc-500 dark:text-zinc-400">{formatDateTime(p.receivedAt, session.company.timeZone)}</span>
+                <span className="text-zinc-600 dark:text-zinc-400">{longDay(receivedDay(p.receivedAt, session.company.timeZone))}</span>
                 {p.note && <span className="text-zinc-600 dark:text-zinc-400">· {p.note}</span>}
               </li>
             ))}

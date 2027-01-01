@@ -16,6 +16,8 @@ function shiftMonth(month: string, k: number) {
   return d.toISOString().slice(0, 7);
 }
 
+export const metadata = { title: "Sales tax report" };
+
 export default async function SalesTaxReportPage({ searchParams }: { searchParams: Promise<{ month?: string }> }) {
   const session = await requireSession();
   if (!canBill(session)) redirect("/");
@@ -55,11 +57,11 @@ export default async function SalesTaxReportPage({ searchParams }: { searchParam
 
       <Card>
         {report.lineCount === 0 ? (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">No charges were billed in {label}.</p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">No charges were billed in {label}.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-sm">
-              <thead className="text-left text-xs uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
+              <thead className="text-left text-xs uppercase tracking-wide text-zinc-600 dark:text-zinc-400">
                 <tr>
                   <th className="py-2 pr-3">Tax area</th>
                   <th className="py-2 pr-3">Code</th>
@@ -98,7 +100,7 @@ export default async function SalesTaxReportPage({ searchParams }: { searchParam
           </div>
         )}
       </Card>
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+      <p className="text-xs text-zinc-600 dark:text-zinc-400">
         Based on invoice date. Charges billed outside the app (Square) aren&apos;t included. Ask your accountant whether to file by invoice date or payment
         date.
       </p>

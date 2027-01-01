@@ -314,6 +314,101 @@ describe("2. Company walls", () => {
     });
   });
 
+  test("inside checks can't cross companies, be faked for someone else, edited or deleted", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      const add = `INSERT INTO inside_checks (id, "companyId", "jobId", method, "checkedByUserId") VALUES (gen_random_uuid(), $1, $2, 'LOOKED_INSIDE', $3)`;
+      const job = crypto.randomUUID();
+      await q(`INSERT INTO jobs (id, "companyId", type, "scheduledDate", "updatedAt") VALUES ($1, $2, 'DELIVERY', now(), now())`, [job, w.companyA]);
+      await actAs(w.users.staffA);
+      await expectRefused(add, [w.companyA, job, w.users.staffB], /row-level security/);
+      await q(add, [w.companyA, job, w.users.staffA]);
+      assert.equal(await count(`SELECT count(*) AS n FROM inside_checks WHERE "jobId" = $1`, [job]), 1);
+      await expectRefused(`UPDATE inside_checks SET "confirmedBy" = 'x'`, [], /permission denied/);
+      await expectRefused(`DELETE FROM inside_checks`, [], /permission denied/);
+      await actAsOwner();
+      await actAs(w.users.staffB);
+      assert.equal(await count(`SELECT count(*) AS n FROM inside_checks WHERE "companyId" = $1`, [w.companyA]), 0);
+      await expectRefused(add, [w.companyA, job, w.users.staffB], /row-level security/);
+      await actAsOwner();
+      await expectRefused(`UPDATE inside_checks SET "confirmedBy" = 'x' WHERE "jobId" = $1`, [job], /permanent history/);
+      await expectRefused(`DELETE FROM inside_checks WHERE "jobId" = $1`, [job], /permanent history/);
+    });
+  });
+
+  test("trip photos can't cross companies, be edited or deleted", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAs(w.users.staffB);
+      assert.equal(await count(`SELECT count(*) AS n FROM job_photos WHERE "companyId" = $1`, [w.companyA]), 0);
+      await expectRefused(
+        `INSERT INTO job_photos (id, "companyId", "jobId", "storagePath", "contentType", "sizeBytes")
+         VALUES (gen_random_uuid(), $1, gen_random_uuid(), 'x.jpg', 'image/jpeg', 1)`,
+        [w.companyA],
+        /row-level security/,
+      );
+      await expectRefused(`UPDATE job_photos SET "storagePath" = 'y.jpg'`, [], /permission denied/);
+      await expectRefused(`DELETE FROM job_photos`, [], /permission denied/);
+    });
+  });
+
+  test("texts can't cross companies, be rewritten or deleted – only marked read", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAsOwner();
+      const [t] = await q<{ id: string }>(
+        `INSERT INTO text_messages (id, "companyId", direction, phone, body, status)
+         VALUES (gen_random_uuid(), $1, 'IN', '+14355550100', 'hi', 'RECEIVED') RETURNING id`,
+        [w.companyB],
+      );
+      await actAs(w.users.staffA);
+      assert.equal(await count(`SELECT count(*) AS n FROM text_messages WHERE id = $1`, [t.id]), 0);
+      await expectRefused(
+        `INSERT INTO text_messages (id, "companyId", direction, phone, body, status) VALUES (gen_random_uuid(), $1, 'OUT', '+14355550100', 'x', 'SENT')`,
+        [w.companyB],
+        /row-level security/,
+      );
+      await actAs(w.users.staffB);
+      const marked = await q(`UPDATE text_messages SET "readAt" = now() WHERE id = $1 RETURNING id`, [t.id]);
+      assert.equal(marked.length, 1);
+      await expectRefused(`UPDATE text_messages SET body = 'changed' WHERE id = $1`, [t.id], /permission denied/);
+      await expectRefused(`DELETE FROM text_messages WHERE id = $1`, [t.id], /permission denied/);
+    });
+  });
+
+  test("contracts: company walls, staff can't sign, wording and signing record are permanent", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      await actAsOwner();
+      const [cust] = await q<{ id: string }>(
+        `INSERT INTO customers (id, "companyId", "displayName", "updatedAt") VALUES (gen_random_uuid(), $1, 'T', now()) RETURNING id`,
+        [w.companyB],
+      );
+      const make = `INSERT INTO contracts (id, "companyId", "customerId", title, body, "bodyHash", status, "signToken", "expiresAt")
+         VALUES (gen_random_uuid(), $1, $2, 'T', 'words', 'h', $3::"ContractStatus", md5(random()::text), now() + interval '1 day') RETURNING id`;
+      const [c] = await q<{ id: string }>(make, [w.companyB, cust.id, "SENT"]);
+      await q(`INSERT INTO contract_events (id, "companyId", "contractId", type) VALUES (gen_random_uuid(), $1, $2, 'CREATED')`, [w.companyB, c.id]);
+
+      await actAs(w.users.staffA);
+      assert.equal(await count(`SELECT count(*) AS n FROM contracts WHERE id = $1`, [c.id]), 0);
+      assert.equal(await count(`SELECT count(*) AS n FROM contract_events WHERE "contractId" = $1`, [c.id]), 0);
+
+      await actAs(w.users.staffB);
+      await expectRefused(`UPDATE contracts SET status = 'SIGNED' WHERE id = $1`, [c.id], /only the customer's signing page/);
+      await expectRefused(`UPDATE contracts SET signature = '{"typed":"x"}' WHERE id = $1`, [c.id], /only the customer's signing page/);
+      await expectRefused(make, [w.companyB, cust.id, "SIGNED"], /only the customer's signing page/);
+      await expectRefused(`UPDATE contracts SET body = 'other' WHERE id = $1`, [c.id], /never be changed/);
+      await expectRefused(`DELETE FROM contracts WHERE id = $1`, [c.id], /permission denied/);
+      await expectRefused(`UPDATE contract_events SET detail = 'x' WHERE "contractId" = $1`, [c.id], /permission denied/);
+
+      await actAsOwner();
+      await q(`UPDATE contracts SET status = 'SIGNED' WHERE id = $1`, [c.id]);
+      await expectRefused(`UPDATE contracts SET status = 'VOID' WHERE id = $1`, [c.id], /never be changed/);
+      await expectRefused(`DELETE FROM contracts WHERE id = $1`, [c.id], /never deleted/);
+      await expectRefused(`DELETE FROM contract_events WHERE "contractId" = $1`, [c.id], /permanent history/);
+    });
+  });
+
   test("schedule day changes are separated by company", async () => {
     await inRollback(async () => {
       const w = await buildWorld();
@@ -480,6 +575,30 @@ describe("2c. Invoices and payments", () => {
                     VALUES (gen_random_uuid(), $1, $2, 'RENT', 'Rent', 100, 100, 'rent:x:2030-01-01')`;
       await q(line, [w.companyB, b.invoiceId]);
       await expectRefused(line, [w.companyB, b.invoiceId], /invoice_lines_billingKey_open_key|duplicate key/);
+    });
+  });
+});
+
+describe("2d. Bank data", () => {
+  test("only owners and admins of the company can see or add bank data; nobody deletes it", async () => {
+    await inRollback(async () => {
+      const w = await buildWorld();
+      const add = `INSERT INTO bank_connections (id, "companyId", provider, "providerItemId", "institutionName", "updatedAt") VALUES (gen_random_uuid(), $1, 'demo', gen_random_uuid()::text, 'Test', now())`;
+      const see = `SELECT count(*) AS n FROM bank_connections WHERE "companyId" = $1`;
+      await actAs(w.users.companyAdminA);
+      const before = await count(see, [w.companyA]);
+      await q(add, [w.companyA]);
+      assert.equal(await count(see, [w.companyA]), before + 1);
+      await expectRefused(add, [w.companyB], /row-level security/);
+      await expectRefused(`DELETE FROM bank_connections`, [], /permission denied/);
+      await actAs(w.users.orgAdminA);
+      assert.equal(await count(see, [w.companyA]), before + 1);
+      // Office staff of the same company, another company, and nobody: nothing.
+      for (const who of [w.users.staffA, w.users.staffB, w.users.outsider, null]) {
+        await actAs(who);
+        for (const t of ["bank_connections", "bank_accounts", "bank_categories", "bank_transactions", "bank_rules"]) assert.equal(await count(`SELECT count(*) AS n FROM ${t}`), 0, t);
+        await expectRefused(add, [w.companyA], /row-level security/);
+      }
     });
   });
 });

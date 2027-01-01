@@ -11,10 +11,21 @@ import { createCustomer, customerSchema, setCustomerArchived } from "../src/serv
 import { createJobSite, jobSiteSchema } from "../src/server/job-sites";
 import { cancelReservation, createRentals, newRentalSchema, todayIn } from "../src/server/rentals";
 import { cancelJob, markOnMyWay, scheduleJob, scheduleSchema } from "../src/server/jobs";
-import { composeReminder, sendDayBeforeForCompany, sendOnMyWay } from "../src/server/reminders";
+import { composeReminder, composeReminderText, sendDayBeforeForCompany, sendOnMyWay } from "../src/server/reminders";
+
+// Texts go to a stand-in for Twilio; nothing is really texted.
+process.env.TWILIO_ACCOUNT_SID = "ACtest";
+process.env.TWILIO_AUTH_TOKEN = "test";
+const texts: URLSearchParams[] = [];
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
+  if (!String(url).startsWith("https://api.twilio.com/")) return realFetch(url, init);
+  texts.push(new URLSearchParams(String(init?.body)));
+  return new Response(JSON.stringify({ sid: `SMrem${Date.now()}` }), { status: 201 });
+}) as typeof fetch;
 
 const owner = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
-const ok = (label: string, cond: boolean) => { console.log(`${cond ? "PASS" : "FAIL"}  ${label}`); if (!cond) process.exitCode = 1; };
+const ok = (label: string, cond: boolean, extra?: unknown) => { console.log(`${cond ? "PASS" : "FAIL"}  ${label}${!cond && extra !== undefined ? `  → ${JSON.stringify(extra)}` : ""}`); if (!cond) process.exitCode = 1; };
 
 async function main() {
   const admin = await owner.user.findFirstOrThrow({ where: { isPlatformAdmin: true } });
@@ -41,8 +52,8 @@ async function main() {
       where: { id: job.id },
       include: {
         rental: { select: { doorFacing: true, location: true } },
-        project: { select: { siteAddressLine1: true, siteAddressLine2: true, siteCity: true, siteState: true, sitePostalCode: true, newAddressLine1: true, newAddressLine2: true, newCity: true, newState: true, newPostalCode: true, doorFacing: true, customer: { select: { firstName: true, displayName: true, email: true, remindersOff: true } } } },
-        company: { select: { name: true, timeZone: true, remindDayBefore: true, remindOnMyWay: true, reminderReplyTo: true, reminderPhone: true, brands: { where: { isDefault: true }, take: 1, select: { name: true, phone: true, email: true } } } },
+        project: { select: { siteAddressLine1: true, siteAddressLine2: true, siteCity: true, siteState: true, sitePostalCode: true, newAddressLine1: true, newAddressLine2: true, newCity: true, newState: true, newPostalCode: true, doorFacing: true, customer: { select: { firstName: true, displayName: true, id: true, email: true, remindersOff: true, phone: true, textsOk: true, textsStoppedAt: true } } } },
+        company: { select: { name: true, timeZone: true, remindDayBefore: true, remindOnMyWay: true, reminderReplyTo: true, reminderPhone: true, textNumber: true, remindByText: true, brands: { where: { isDefault: true }, take: 1, select: { name: true, phone: true, email: true } } } },
       },
     });
     const msg = composeReminder(loaded, "DAY_BEFORE");
@@ -62,6 +73,18 @@ async function main() {
       ok("not set up yet → logged as skipped with the reason", logged?.status === "SKIPPED" && (logged.reason ?? "").includes("isn't set up"));
     }
     ok("daily run counts the trip", (summary as { trips: number }).trips >= 1);
+
+    // By text: only with permission, once, and with the opt-out words
+    ok("no permission → no text", texts.length === 0);
+    await owner.company.update({ where: { id: company.id }, data: { textNumber: "+18335550100" } });
+    await owner.customer.update({ where: { id: cust.id }, data: { phone: "(435) 555-0142", textsOk: true } });
+    await sendDayBeforeForCompany(owner, company.id, tomorrow);
+    await sendDayBeforeForCompany(owner, company.id, tomorrow);
+    const mine = texts.filter((t) => t.get("To") === "+14355550142");
+    ok("day-before text sent once, with window and STOP", mine.length === 1 && mine[0].get("Body")!.includes("9:30 AM - 10:30 AM") && mine[0].get("Body")!.includes("STOP"), mine.map((t) => t.get("Body")));
+    ok("text is logged on the trip", (await owner.notification.count({ where: { jobId: job.id, channel: "SMS", status: "SENT" } })) === 1);
+    ok("reminder text fits in two parts", composeReminderText(loaded, "DAY_BEFORE").length <= 306, composeReminderText(loaded, "DAY_BEFORE").length);
+    await owner.customer.update({ where: { id: cust.id }, data: { textsOk: false } });
 
     // Opted-out customer is skipped
     await owner.customer.update({ where: { id: cust.id }, data: { remindersOff: true } });
@@ -89,7 +112,7 @@ async function main() {
     await sendDayBeforeForCompany(owner, company.id, tomorrow);
     ok("turned off for the company → nothing sent", (await owner.notification.count({ where: { jobId: job.id } })) === before);
   } finally {
-    await owner.company.update({ where: { id: company.id }, data: { remindDayBefore: true } });
+    await owner.company.update({ where: { id: company.id }, data: { remindDayBefore: true, textNumber: company.textNumber } });
     await cancelJob(session, job.id).catch(() => {});
     await cancelReservation(session, rentalId, "Reminder smoke test").catch(() => {});
     await setCustomerArchived(session, cust.id, true).catch(() => {});

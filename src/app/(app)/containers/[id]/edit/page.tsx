@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/ui";
 import { updateDetailsAction } from "../../actions";
 import { DetailsForm } from "../../container-forms";
 
+export const metadata = { title: "Edit container" };
+
 export default async function EditContainerPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();

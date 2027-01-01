@@ -32,6 +32,11 @@ export const customerSchema = z
     state: optionalText(50),
     postalCode: optionalText(20),
     notes: optionalText(5000),
+    // Checkbox "Agreed to get texts" (never assumed).
+    textsOk: z
+      .string()
+      .optional()
+      .transform((v) => v === "on" || v === "true"),
     // Checkbox "Send appointment reminders" (checked = on).
     remindersOn: z
       .string()
@@ -70,7 +75,7 @@ export async function listCategories(session: Session) {
   return withUser(session.userId, (db) =>
     db.customerCategory.findMany({
       where: { companyId: session.company.id, archivedAt: null },
-      orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+      orderBy: [{ customers: { _count: "desc" } }, { sortOrder: "asc" }, { name: "asc" }], // most used first
       select: { id: true, name: true },
     }),
   );
@@ -187,10 +192,26 @@ export async function createCustomer(session: Session, input: CustomerInput) {
   return withUser(session.userId, async (db) => {
     await checkCategory(db, session.company.id, input.categoryId);
     const customer = await db.customer.create({
-      data: { ...toData(input), companyId: session.company.id },
+      data: { ...toData(input), textsOkAt: input.textsOk ? new Date() : null, companyId: session.company.id },
     });
     await audit(db, session, { action: "create", entityType: "Customer", entityId: customer.id, after: customer });
     return customer;
+  });
+}
+
+/** An active customer who already has this phone or email, if any. */
+export async function findSameCustomer(session: Session, input: Pick<CustomerInput, "phone" | "email">) {
+  requirePermission(canEditCustomers(session));
+  const phone = input.phone ? formatPhone(input.phone) : null;
+  const { email } = input;
+  if (!phone && !email) return null;
+  return withUser(session.userId, async (db) => {
+    const c = await db.customer.findFirst({
+      where: { companyId: session.company.id, archivedAt: null, OR: [...(phone ? [{ phone }] : []), ...(email ? [{ email: { equals: email, mode: "insensitive" as const } }] : [])] },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, displayName: true, phone: true },
+    });
+    return c && { id: c.id, name: c.displayName, match: phone && c.phone === phone ? ("phone number" as const) : ("email address" as const) };
   });
 }
 
@@ -200,7 +221,16 @@ export async function updateCustomer(session: Session, id: string, input: Custom
     const before = await db.customer.findFirst({ where: { id, companyId: session.company.id } });
     if (!before) throw new Error("Customer not found.");
     await checkCategory(db, session.company.id, input.categoryId);
-    const after = await db.customer.update({ where: { id }, data: toData(input) });
+    const data = toData(input);
+    const after = await db.customer.update({
+      where: { id },
+      data: {
+        ...data,
+        // Remember when they agreed. STOP belongs to the old number, not a new one.
+        textsOkAt: data.textsOk ? (before.textsOk && before.phone === data.phone ? before.textsOkAt : new Date()) : null,
+        ...(before.phone !== data.phone ? { textsStoppedAt: null } : {}),
+      },
+    });
     await audit(db, session, { action: "update", entityType: "Customer", entityId: id, before, after });
     return after;
   });

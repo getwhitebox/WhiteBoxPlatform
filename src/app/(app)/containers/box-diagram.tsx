@@ -39,9 +39,9 @@ export function BoxDiagram({ initial }: {
               aria-pressed={surface === s}
               onClick={() => setSurface(s)}
               className={
-                "rounded-full px-3 py-1.5 text-sm ring-1 " +
+                "min-h-11 rounded-full px-4 text-sm font-medium ring-1 md:min-h-9 " +
                 (surface === s
-                  ? "bg-zinc-900 text-white ring-zinc-900 dark:bg-zinc-100 dark:text-zinc-900 dark:ring-zinc-100"
+                  ? "bg-brand text-white ring-brand"
                   : "bg-white text-zinc-700 ring-zinc-300 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-700")
               }
             >
@@ -56,7 +56,7 @@ export function BoxDiagram({ initial }: {
           <legend className="mb-1 text-sm font-medium text-zinc-700 dark:text-zinc-300">
             Where on the {surfaceLabel.toLowerCase()}? Tap a square (optional)
           </legend>
-          <p className="mb-2 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mb-2 text-xs text-zinc-600 dark:text-zinc-400">
             Looking down on the box from above, standing at the doors. Left and right are as you look in.
           </p>
           <div className="flex max-w-sm items-stretch gap-2">
@@ -83,10 +83,10 @@ export function BoxDiagram({ initial }: {
                         }
                       }}
                       className={
-                        "h-12 rounded text-[10px] leading-tight " +
+                        "h-12 rounded text-xs leading-tight " +
                         (selected
                           ? "bg-red-600 font-semibold text-white"
-                          : "bg-white text-zinc-400 hover:bg-zinc-50 dark:bg-zinc-900 dark:hover:bg-zinc-800")
+                          : "bg-white text-zinc-600 dark:text-zinc-400 hover:bg-zinc-50 dark:bg-zinc-900 dark:hover:bg-zinc-800")
                       }
                     >
                       {selected ? "●" : ""}
@@ -95,11 +95,11 @@ export function BoxDiagram({ initial }: {
                 }),
               )}
             </div>
-            <div className="flex w-6 items-center justify-center text-[10px] text-zinc-500 [writing-mode:vertical-rl]">
+            <div className="flex w-6 items-center justify-center text-xs text-zinc-600 dark:text-zinc-400 [writing-mode:vertical-rl]">
               back
             </div>
           </div>
-          <div className="mt-1 flex max-w-sm justify-between pl-12 text-[10px] text-zinc-500">
+          <div className="mt-1 flex max-w-sm justify-between pl-12 text-xs text-zinc-600 dark:text-zinc-400">
             <span>door end</span>
             <span>middle</span>
             <span>back end</span>

@@ -27,7 +27,7 @@ export default async function PayPage({ params, searchParams }: {
   return (
     <main className="mx-auto min-h-screen max-w-xl px-4 py-8 sm:py-12">
       <div className="rounded-2xl bg-white p-6 shadow-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
-        <p className="text-sm font-medium text-zinc-500 dark:text-zinc-400">{inv.brand}</p>
+        <p className="text-sm font-medium text-zinc-600 dark:text-zinc-400">{inv.brand}</p>
         <h1 className="mt-1 text-2xl font-semibold text-zinc-900 dark:text-zinc-50">Invoice {inv.number}</h1>
         <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
           For {inv.customerName}
@@ -46,7 +46,7 @@ export default async function PayPage({ params, searchParams }: {
               <span className="text-zinc-800 dark:text-zinc-200">
                 {l.description}
                 {l.periodStart && l.periodEnd && (
-                  <span className="block text-xs text-zinc-500 dark:text-zinc-400">
+                  <span className="block text-xs text-zinc-600 dark:text-zinc-400">
                     {formatDate(l.periodStart)} – {formatDate(l.periodEnd)}
                   </span>
                 )}
@@ -58,17 +58,17 @@ export default async function PayPage({ params, searchParams }: {
         <dl className="mt-3 space-y-1 border-t border-zinc-200 pt-3 text-sm dark:border-zinc-800">
           {inv.taxCents !== 0 && (
             <div className="flex justify-between">
-              <dt className="text-zinc-500 dark:text-zinc-400">{inv.taxIncluded ? "Includes sales tax" : "Sales tax"}</dt>
+              <dt className="text-zinc-600 dark:text-zinc-400">{inv.taxIncluded ? "Includes sales tax" : "Sales tax"}</dt>
               <dd className="tabular-nums">{formatMoney(inv.taxCents)}</dd>
             </div>
           )}
           <div className="flex justify-between">
-            <dt className="text-zinc-500 dark:text-zinc-400">Total</dt>
+            <dt className="text-zinc-600 dark:text-zinc-400">Total</dt>
             <dd className="tabular-nums">{formatMoney(inv.totalCents)}</dd>
           </div>
           {inv.paidCents > 0 && (
             <div className="flex justify-between">
-              <dt className="text-zinc-500 dark:text-zinc-400">Paid</dt>
+              <dt className="text-zinc-600 dark:text-zinc-400">Paid</dt>
               <dd className="tabular-nums">−{formatMoney(inv.paidCents)}</dd>
             </div>
           )}
@@ -94,7 +94,7 @@ export default async function PayPage({ params, searchParams }: {
           ) : inv.canPayOnline ? (
             <>
               <PayButton action={payAction.bind(null, token)} label={`Pay ${formatMoney(inv.balanceCents)}`} />
-              <p className="mt-2 text-center text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="mt-2 text-center text-xs text-zinc-600 dark:text-zinc-400">
                 Pay by {methods} on a secure payment page. {inv.methods.includes("BANK") ? "Paying by bank account helps us keep prices low." : ""}
               </p>
             </>
@@ -106,8 +106,8 @@ export default async function PayPage({ params, searchParams }: {
         </div>
 
         {inv.notes && <p className="mt-6 whitespace-pre-wrap text-sm text-zinc-700 dark:text-zinc-300">{inv.notes}</p>}
-        <p className="mt-6 text-sm text-zinc-500 dark:text-zinc-400">Questions? {contact ? `Please ${contact}.` : "Reply to the invoice email."}</p>
-        {inv.company.invoiceFooter && <p className="mt-4 whitespace-pre-wrap text-xs text-zinc-500 dark:text-zinc-400">{inv.company.invoiceFooter}</p>}
+        <p className="mt-6 text-sm text-zinc-600 dark:text-zinc-400">Questions? {contact ? `Please ${contact}.` : "Reply to the invoice email."}</p>
+        {inv.company.invoiceFooter && <p className="mt-4 whitespace-pre-wrap text-xs text-zinc-600 dark:text-zinc-400">{inv.company.invoiceFooter}</p>}
       </div>
     </main>
   );

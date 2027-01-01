@@ -25,9 +25,14 @@ async function shrink(file: File): Promise<Blob> {
   );
 }
 
-export function PhotoPicker({ companyId, containerId, name = "photo", onBusyChange }: {
+export function PhotoPicker({ companyId, containerId, folder, name = "photo", onBusyChange, hint }: {
   companyId: string;
-  containerId: string;
+  /** Photos go in <companyId>/<containerId>/ … */
+  containerId?: string;
+  /** … or in <companyId>/<folder>/ (e.g. "jobs/<jobId>"). */
+  folder?: string;
+  /** Replaces the usual small print under the button. */
+  hint?: string;
   /** Told when uploads start/finish, so the form can wait before saving. */
   onBusyChange?: (busy: boolean) => void;
   /** Form field name; each uploaded photo adds one value "path|size". */
@@ -43,14 +48,14 @@ export function PhotoPicker({ companyId, containerId, name = "photo", onBusyChan
     setError("");
     const room = MAX_PHOTOS - photos.length;
     const chosen = Array.from(files).slice(0, room);
-    if (files.length > room) setError(`Up to ${MAX_PHOTOS} photos per report.`);
+    if (files.length > room) setError(`Up to ${MAX_PHOTOS} photos at a time.`);
     const supabase = createSupabaseBrowser();
 
     for (const file of chosen) {
       setBusy((n) => n + 1);
       try {
         const blob = await shrink(file);
-        const path = `${companyId}/${containerId}/${crypto.randomUUID()}.jpg`;
+        const path = `${companyId}/${folder ?? containerId}/${crypto.randomUUID()}.jpg`;
         const { error: upErr } = await supabase.storage
           .from(PHOTO_BUCKET)
           .upload(path, blob, { contentType: "image/jpeg", upsert: false });
@@ -80,7 +85,7 @@ export function PhotoPicker({ companyId, containerId, name = "photo", onBusyChan
               <button
                 type="button"
                 onClick={() => setPhotos((all) => all.filter((x) => x.path !== p.path))}
-                className="absolute -right-1 -top-1 rounded-full bg-zinc-900 px-1.5 text-xs text-white"
+                className="absolute -right-1 -top-1 rounded-full bg-brand px-1.5 text-xs text-white"
                 aria-label="Don't attach this photo"
               >
                 ×
@@ -104,10 +109,10 @@ export function PhotoPicker({ companyId, containerId, name = "photo", onBusyChan
           />
         </label>
       )}
-      {busy > 0 && <p className="text-sm text-zinc-500">Uploading {busy} photo{busy > 1 ? "s" : ""}…</p>}
+      {busy > 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">Uploading {busy} photo{busy > 1 ? "s" : ""}…</p>}
       {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{error}</p>}
-      <p className="text-xs text-zinc-500 dark:text-zinc-400">
-        On a phone this opens the camera or your photos. Photos are shrunk before uploading and stored privately.
+      <p className="text-xs text-zinc-600 dark:text-zinc-400">
+        {hint ?? "On a phone this opens the camera or your photos. Photos are shrunk before uploading and stored privately."}
       </p>
     </div>
   );

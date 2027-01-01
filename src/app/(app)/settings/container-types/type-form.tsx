@@ -17,17 +17,17 @@ export function ContainerTypeForm({ action, initial, submitLabel }: {
   return (
     <form action={formAction} className="grid gap-3 sm:grid-cols-6">
       <TextField className="sm:col-span-3" name="name" label="Name" required defaultValue={v("name")} error={err("name")} />
-      <TextField name="lengthFt" label="Length (ft)" inputMode="numeric" defaultValue={v("lengthFt")} error={err("lengthFt")} />
-      <TextField name="widthFt" label="Width (ft)" inputMode="numeric" defaultValue={v("widthFt")} error={err("widthFt")} />
-      <TextField name="heightFt" label="Height (ft)" inputMode="numeric" defaultValue={v("heightFt")} error={err("heightFt")} />
-      <TextField className="sm:col-span-3" name="monthlyRate" label="Monthly rate ($)" inputMode="numeric" defaultValue={v("monthlyRate")} error={err("monthlyRate")} />
-      <TextField className="sm:col-span-3" name="deliveryFee" label="Delivery fee ($)" inputMode="numeric" defaultValue={v("deliveryFee")} error={err("deliveryFee")} />
-      <TextField className="sm:col-span-3" name="pickupFee" label="Pickup fee ($)" inputMode="numeric" defaultValue={v("pickupFee")} error={err("pickupFee")} />
+      <TextField name="lengthFt" label="Length (ft)" inputMode="decimal" defaultValue={v("lengthFt")} error={err("lengthFt")} />
+      <TextField name="widthFt" label="Width (ft)" inputMode="decimal" defaultValue={v("widthFt")} error={err("widthFt")} />
+      <TextField name="heightFt" label="Height (ft)" inputMode="decimal" defaultValue={v("heightFt")} error={err("heightFt")} />
+      <TextField className="sm:col-span-3" name="monthlyRate" label="Monthly rate ($)" inputMode="decimal" defaultValue={v("monthlyRate")} error={err("monthlyRate")} />
+      <TextField className="sm:col-span-3" name="deliveryFee" label="Delivery fee ($)" inputMode="decimal" defaultValue={v("deliveryFee")} error={err("deliveryFee")} />
+      <TextField className="sm:col-span-3" name="pickupFee" label="Pickup fee ($)" inputMode="decimal" defaultValue={v("pickupFee")} error={err("pickupFee")} />
       <TextField
         className="sm:col-span-3"
         name="redeliveryFee"
         label="Redelivery fee ($) – yard to new address"
-        inputMode="numeric"
+        inputMode="decimal"
         defaultValue={v("redeliveryFee")}
         error={err("redeliveryFee")}
       />

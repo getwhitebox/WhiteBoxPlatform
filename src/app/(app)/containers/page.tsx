@@ -18,6 +18,8 @@ const FILTERS: { value: string; label: string }[] = [
   })),
 ];
 
+export const metadata = { title: "Containers" };
+
 export default async function ContainersPage({
   searchParams,
 }: {
@@ -62,12 +64,12 @@ export default async function ContainersPage({
           name="q"
           defaultValue={q}
           placeholder="Unit number (e.g. WB017), customer or job site…"
-          className={`${fieldClass} min-w-0 flex-1 basis-64`}
+          className={`${fieldClass} min-w-0 flex-1 basis-56`}
         />
         <label htmlFor="status" className="sr-only">
           Status
         </label>
-        <select id="status" name="status" defaultValue={validStatus} className={`${fieldClass} w-auto`}>
+        <select id="status" name="status" defaultValue={validStatus} className={`${fieldClass} w-auto!`}>
           {FILTERS.map((f) => (
             <option key={f.value} value={f.value}>
               {f.label}
@@ -85,7 +87,7 @@ export default async function ContainersPage({
       </p>
 
       {containers.length === 0 ? (
-        <EmptyState>No containers match.</EmptyState>
+        <EmptyState action={<Link href="/containers" className={btn.secondary}>Show all containers</Link>}>No containers match.</EmptyState>
       ) : (
         <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {containers.map((c) => (
@@ -103,7 +105,7 @@ export default async function ContainersPage({
                     ? `${c.currentProject.customer.displayName} · ${c.currentProject.name}`
                     : (c.currentLocation?.name ?? "Location not set")}
                 </p>
-                <div className="mt-2 flex flex-wrap gap-2 text-xs text-zinc-500 dark:text-zinc-400">
+                <div className="mt-2 flex flex-wrap gap-2 text-xs text-zinc-600 dark:text-zinc-400">
                   <span>{c.containerType.name}</span>
                   {c._count.issues > 0 && (
                     <Badge tone="amber">

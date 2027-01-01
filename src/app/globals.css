@@ -1,8 +1,35 @@
 @import "tailwindcss";
 
+/* The app is blue and white for everyone, whatever the phone or computer is set
+   to. The dark: styles stay in the code and only apply inside a .dark element. */
+@custom-variant dark (&:where(.dark, .dark *));
+
 :root {
+  color-scheme: light;
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: #142a3d;
+  --focus: #2378b4;
+}
+
+@theme {
+  /* Neutrals carry a little of the logo blue, so grays never look gray. */
+  --color-zinc-50: #f3f8fc;
+  --color-zinc-100: #edf4fa;
+  --color-zinc-200: #d9e5ef;
+  --color-zinc-300: #bccddb;
+  --color-zinc-400: #8fa3b4;
+  --color-zinc-500: #6b8093;
+  --color-zinc-600: #4a5f71;
+  --color-zinc-700: #34485a;
+  --color-zinc-800: #22384b;
+  --color-zinc-900: #142a3d;
+  --color-zinc-950: #0b1c2b;
+
+  /* Reading sizes people know from messaging and social apps. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.375rem;
 }
 
 @theme inline {
@@ -10,12 +37,79 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --color-brand: #2378b4; /* logo blue; white text on it passes AA (4.7:1) */
+  --color-brand-dark: #1b5f90;
+  --color-brand-soft: #d9eaf8; /* light blue buttons; dark blue text on it passes AA */
+  --color-brand-soft-hover: #c5dff3;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer base {
+  /* Links inside text are blue, the way people expect. */
+  a.underline {
+    color: #1b5f90;
+  }
+  /* Keyboard users can always see where they are. */
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* Keep focused fields clear of the bars at the top and bottom. */
+  html {
+    scroll-padding-block: 5.5rem 6rem;
+  }
+  button,
+  summary,
+  select {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    width: 1.25rem;
+    height: 1.25rem;
+    flex-shrink: 0;
+    accent-color: var(--color-brand);
+  }
+  /* Finger-sized fold-outs on touch screens. */
+  @media (pointer: coarse) {
+    summary {
+      min-height: 2.75rem;
+      align-content: center;
+    }
+  }
+}
+
+/* Loading placeholders wait a moment, so quick pages don't flash. */
+@keyframes appear {
+  to {
+    opacity: 1;
+  }
+}
+.appear-late {
+  opacity: 0;
+  animation: appear 0.2s 0.4s forwards;
+}
+
+/* "Saved" messages slide in. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.75rem);
+  }
+}
+.toast {
+  animation: toast-in 0.2s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 

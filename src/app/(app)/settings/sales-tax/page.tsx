@@ -12,6 +12,8 @@ import { TaxAreaForm, TaxRateForm } from "./tax-forms";
 
 const pct = (milli: number) => `${(milli / 1000).toFixed(milli % 10 ? 3 : 2)}%`;
 
+export const metadata = { title: "Sales tax settings" };
+
 export default async function SalesTaxPage() {
   const session = await requireSession();
   if (!canManageSettings(session)) redirect("/");
@@ -52,7 +54,7 @@ export default async function SalesTaxPage() {
       </Card>
 
       <Card title={`Tax areas (${areas.length})`}>
-        {areas.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">No tax areas yet. Add one below.</p>}
+        {areas.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">No tax areas yet. Add one below.</p>}
         <ul className="divide-y divide-zinc-200 dark:divide-zinc-800">
           {areas.map((a) => {
             const current = a.rates.find((r) => isoOf(r.effectiveFrom) <= today) ?? a.rates.at(-1);
@@ -62,14 +64,14 @@ export default async function SalesTaxPage() {
                 <details>
                   <summary className="flex cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                     <span className="w-56 font-medium text-zinc-900 dark:text-zinc-100">{a.name}</span>
-                    <span className="w-16 tabular-nums text-zinc-500 dark:text-zinc-400">{a.code}</span>
+                    <span className="w-16 tabular-nums text-zinc-600 dark:text-zinc-400">{a.code}</span>
                     <span className="w-20 font-semibold tabular-nums">{current ? pct(current.rateMilli) : "—"}</span>
                     {upcoming.map((u) => (
                       <Badge key={u.id} tone="amber">
                         {pct(u.rateMilli)} from {formatDate(u.effectiveFrom)}
                       </Badge>
                     ))}
-                    <span className="text-xs text-zinc-500 dark:text-zinc-400">{a.cities.length ? a.cities.join(", ") : "chosen by hand"}</span>
+                    <span className="text-xs text-zinc-600 dark:text-zinc-400">{a.cities.length ? a.cities.join(", ") : "chosen by hand"}</span>
                   </summary>
                   <div className="mt-3 space-y-4 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800">
                     <div>
@@ -101,7 +103,7 @@ export default async function SalesTaxPage() {
       </Card>
 
       <Card title="Add a tax area">
-        <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">Then open it in the list above to add its rate.</p>
+        <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">Then open it in the list above to add its rate.</p>
         <TaxAreaForm action={saveTaxAreaAction.bind(null, null)} submitLabel="Add tax area" initial={{}} />
       </Card>
     </div>

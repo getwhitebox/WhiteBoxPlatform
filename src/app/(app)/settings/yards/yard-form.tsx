@@ -1,14 +1,17 @@
 "use client";
 import { useActionState } from "react";
+import { AddressFields } from "@/components/address-fields";
+import type { Place } from "@/lib/places";
 import { FormError, SelectField, TextArea, TextField } from "@/components/form-fields";
 import { btn } from "@/components/ui";
 import type { ActionState } from "@/server/forms";
 
 type Action = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
-export function YardForm({ action, initial, submitLabel }: {
+export function YardForm({ action, initial, places, submitLabel }: {
   action: Action;
   initial: Record<string, string>;
+  places: Place[];
   submitLabel: string;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
@@ -27,11 +30,9 @@ export function YardForm({ action, initial, submitLabel }: {
           { value: "OFFICE", label: "Office" },
         ]}
       />
-      <TextField className="sm:col-span-6" name="addressLine1" label="Street address" defaultValue={v("addressLine1")} />
-      <TextField className="sm:col-span-6" name="addressLine2" label="Unit / suite" defaultValue={v("addressLine2")} />
-      <TextField className="sm:col-span-3" name="city" label="City" defaultValue={v("city")} />
-      <TextField className="sm:col-span-1" name="state" label="State" defaultValue={v("state") || "UT"} />
-      <TextField className="sm:col-span-2" name="postalCode" label="ZIP" inputMode="numeric" defaultValue={v("postalCode")} />
+      <div className="sm:col-span-6">
+        <AddressFields names={{ line1: "addressLine1", line2: "addressLine2", city: "city", state: "state", postalCode: "postalCode" }} value={v} places={places} />
+      </div>
       <TextArea className="sm:col-span-6" name="notes" label="Notes (gate code, hours, etc.)" rows={2} defaultValue={v("notes")} />
       <div className="flex flex-wrap items-center gap-3 sm:col-span-6">
         <button type="submit" disabled={pending} className={btn.primary}>

@@ -5,6 +5,8 @@ import { canEditCustomers } from "@/server/permissions";
 import { PageHeader } from "@/components/ui";
 import { ImportWizard } from "./import-wizard";
 
+export const metadata = { title: "Import customers" };
+
 export default async function ImportPage() {
   const session = await requireSession();
   if (!canEditCustomers(session)) redirect("/customers");

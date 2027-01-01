@@ -90,7 +90,7 @@ export default async function SecurityPage({
       </details>
       <CodeForm factorId={enrollment.id} buttonLabel="Turn on two-factor login" />
       <form action={signOut} className="mt-4 text-center">
-        <button type="submit" className="text-sm text-zinc-500 underline dark:text-zinc-400">
+        <button type="submit" className="text-sm text-zinc-600 underline dark:text-zinc-400">
           Sign out
         </button>
       </form>

@@ -8,6 +8,8 @@ import { ConfirmButton } from "@/components/inline-forms";
 import { addCategoryAction, archiveCategoryAction, renameCategoryAction } from "./actions";
 import { AddCategoryForm, RenameCategoryForm } from "./category-forms";
 
+export const metadata = { title: "Customer categories" };
+
 export default async function CategoriesPage() {
   const session = await requireSession();
   if (!canManageSettings(session)) redirect("/");
@@ -24,11 +26,11 @@ export default async function CategoriesPage() {
           {categories.map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-3 py-3">
               {c.archivedAt ? (
-                <span className="flex-1 text-sm text-zinc-500 line-through dark:text-zinc-400">{c.name}</span>
+                <span className="flex-1 text-sm text-zinc-600 line-through dark:text-zinc-400">{c.name}</span>
               ) : (
                 <RenameCategoryForm action={renameCategoryAction.bind(null, c.id)} name={c.name} />
               )}
-              <span className="text-sm text-zinc-500 dark:text-zinc-400">
+              <span className="text-sm text-zinc-600 dark:text-zinc-400">
                 {c._count.customers} {c._count.customers === 1 ? "customer" : "customers"}
               </span>
               {c.archivedAt ? (
@@ -37,7 +39,6 @@ export default async function CategoriesPage() {
                   <ConfirmButton
                     action={archiveCategoryAction.bind(null, c.id, false)}
                     label="Bring back"
-                    confirm={`Bring back "${c.name}"?`}
                     className={btn.secondary}
                   />
                 </>

@@ -23,6 +23,8 @@ export async function sendEmail(msg: {
   html: string;
   replyTo?: string | null;
   fromName?: string | null;
+  /** Files the email service downloads and attaches (e.g. short-lived photo links). */
+  attachments?: ({ filename: string; url: string } | { filename: string; content: Uint8Array })[];
 }): Promise<SendResult> {
   const key = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
@@ -43,8 +45,9 @@ export async function sendEmail(msg: {
         text: msg.text,
         html: msg.html,
         ...(msg.replyTo ? { reply_to: msg.replyTo } : {}),
+        ...(msg.attachments?.length ? { attachments: msg.attachments.map((a) => ("url" in a ? { filename: a.filename, path: a.url } : { filename: a.filename, content: Buffer.from(a.content).toString("base64") })) } : {}),
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(msg.attachments?.length ? 30000 : 15000),
     });
     const body = (await res.json().catch(() => ({}))) as { id?: string; message?: string };
     if (!res.ok || !body.id) return { status: "FAILED", reason: body.message ?? `Email service error ${res.status}` };

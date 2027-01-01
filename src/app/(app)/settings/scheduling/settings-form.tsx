@@ -56,7 +56,7 @@ export function ScheduleSettingsForm({ action, settings }: { action: Action; set
                     />
                     {WEEKDAY_LABELS[d]}
                   </label>
-                  <span className="text-sm text-zinc-500 dark:text-zinc-400">{working ? formatBlocks(blocks) : "Day off"}</span>
+                  <span className="text-sm text-zinc-600 dark:text-zinc-400">{working ? formatBlocks(blocks) : "Day off"}</span>
                   {working && (
                     <button type="button" onClick={() => copyToAll(d)} className={btn.link}>
                       Copy to all working days

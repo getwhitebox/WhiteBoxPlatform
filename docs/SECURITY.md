@@ -45,7 +45,7 @@ The **database owner connection** (`postgres`, used by migrations and the seed s
 ## Background tasks (no one signed in)
 
 The daily reminder run (`/api/cron/reminders`) has no signed-in user, so it uses the **system connection** (`src/lib/system-db.ts`), which is not limited by company walls. Safeguards:
-- The route only works with the secret `CRON_SECRET` that Vercel sends; everyone else gets "401 Unauthorized".
+- The route only works with the secret `CRON_SECRET` that the daily schedule sends (Render, `scripts/run-daily.mjs`); everyone else gets "401 Unauthorized".
 - It only reads trips and writes to the reminder log, and returns counts only, never customer details.
 - The system connection must never be used to serve a page.
 
@@ -64,6 +64,36 @@ The daily billing run (`/api/cron/billing`) works the same way: same secret, cou
 | Returning from the payment page | The app asks the provider directly how the payment went (it doesn't trust the web address), and accepts the result only for that invoice. |
 
 Secrets for payments (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`) are server-side settings only.
+
+## Contracts and electronic signatures
+
+- **Signing page** (`/sign/<token>`): no login; reachable only with the contract's random 32-character link (works 30 days). It shows only that contract.
+- **Only the customer's page can sign.** The database refuses to let anyone signed in to the app mark a contract signed or add a signature.
+- **Nothing can be altered:** the wording can't change once a contract is made, and a signed contract can't be changed or deleted by any role, including the owner (trigger `app.protect_contract`). The signing record (`contract_events`) is add-only.
+- **What's kept:** the signer's own pen strokes, typed name, consent wording, time, IP address, device, a SHA-256 fingerprint of the exact wording, and the signed PDF with its own fingerprint.
+
+## Texting (Twilio)
+
+- **Permission:** automatic texts, invoice links and photos only go to customers marked "agreed to get texts". A person can also answer someone who texted first. After STOP nobody can text that number from the app, even by ticking the box again; only the customer's own START undoes it.
+- **Incoming messages** (`/api/texts/incoming`, `/api/texts/status`): every message's signature is checked with `TWILIO_AUTH_TOKEN`; anything else is refused. The company is found from the number that was texted.
+- **Records** (`text_messages`): company walls. The app can add texts and mark them read, never change or delete them.
+
+## AI helper (call notes → new customer)
+
+- Only users who can edit customers can use it. The notes they type are sent to Anthropic's API (Claude) to be read; the key `ANTHROPIC_API_KEY` is a server-side setting only.
+- The AI has **no tools and no database access**: it only returns form fields (a fixed schema). Nothing is saved until a person checks the form and clicks Save, which goes through the normal checks.
+- Text in the notes is treated as customer material, not instructions (prompt-injection can at worst put wrong text in the draft, which the person sees before saving).
+- Notes are limited to 8,000 characters and are not stored by the app (only what the person saves).
+
+## Bank connection (Plaid)
+
+- **Read-only.** We only ask Plaid for "transactions" (and balances). Nothing in the app can move money.
+- **Bank passwords never touch this app.** The owner signs in inside Plaid's own window; we get an access key back.
+- **The access key** is encrypted (AES-256-GCM, `BANK_TOKEN_KEY`) and tied to its company before it is saved, never sent to a page, and thrown away on disconnect.
+- **Owners and admins only.** The `bank_*` tables use their own database rule (`app.finance_company_ids()`): office staff and drivers get nothing, even if the app had a mistake.
+- **Daily update** runs inside `/api/cron/billing` on the system connection; it returns counts only.
+- The made-up practice bank is refused when `NODE_ENV` is production.
+- Secrets: `PLAID_CLIENT_ID`, `PLAID_SECRET`, `BANK_TOKEN_KEY` are server-side settings only. No customer or user names are sent to Plaid, only a random company id.
 
 ## Rules for future changes
 

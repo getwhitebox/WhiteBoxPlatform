@@ -8,7 +8,7 @@ export default function LoginPage() {
   const [state, action, pending] = useActionState<FormState, FormData>(signIn, {});
 
   return (
-    <AuthCard title="Sign in" subtitle="White Box Platform">
+    <AuthCard title="Welcome back" subtitle="Sign in to White Box">
       <form action={action} className="space-y-4">
         <div className="space-y-1">
           <label htmlFor="email" className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
@@ -34,7 +34,7 @@ export default function LoginPage() {
           {pending ? "Signing in…" : "Sign in"}
         </button>
         <p className="text-center text-sm">
-          <Link href="/forgot-password" className="text-zinc-600 underline hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100">
+          <Link href="/forgot-password" className="font-semibold text-brand-dark hover:underline">
             Forgot your password?
           </Link>
         </p>

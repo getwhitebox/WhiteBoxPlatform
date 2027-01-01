@@ -1,0 +1,67 @@
+# How Render runs this app. Secrets are never here: "sync: false" means Render
+# asks for the value once, on its own website.
+# Database changes are applied separately, on purpose, before a new version.
+services:
+  - type: web
+    name: white-box-platform
+    runtime: node
+    plan: 0.5c-512mb # $7 a month
+    region: oregon # next to the database
+    branch: main
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start -- --keepAliveTimeout 120000
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384 # stay inside the plan's 512 MB
+      - key: APP_URL # e.g. https://app.getwhitebox.com
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: CRON_SECRET
+        generateValue: true
+      - key: BANK_TOKEN_KEY
+        generateValue: true
+      # Added on Render's website when each one is ready: STRIPE_SECRET_KEY,
+      # STRIPE_WEBHOOK_SECRET, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN,
+      # ANTHROPIC_API_KEY, PLAID_CLIENT_ID, PLAID_SECRET, PLAID_ENV
+
+  # Times are UTC: 13:00 is 6 or 7 am in Utah, 23:00 is 4 or 5 pm.
+  - type: cron
+    name: daily-billing
+    runtime: node
+    plan: 0.5c-512mb # about $1 a month
+    region: oregon
+    branch: main
+    schedule: "0 13 * * *"
+    buildCommand: "true"
+    startCommand: node scripts/run-daily.mjs billing
+    envVars:
+      - key: APP_URL
+        fromService: { type: web, name: white-box-platform, envVarKey: APP_URL }
+      - key: CRON_SECRET
+        fromService: { type: web, name: white-box-platform, envVarKey: CRON_SECRET }
+
+  - type: cron
+    name: daily-reminders
+    runtime: node
+    plan: 0.5c-512mb # about $1 a month
+    region: oregon
+    branch: main
+    schedule: "0 23 * * *"
+    buildCommand: "true"
+    startCommand: node scripts/run-daily.mjs reminders
+    envVars:
+      - key: APP_URL
+        fromService: { type: web, name: white-box-platform, envVarKey: APP_URL }
+      - key: CRON_SECRET
+        fromService: { type: web, name: white-box-platform, envVarKey: CRON_SECRET }

@@ -2,7 +2,7 @@
 // Daily automatic task: send day-before reminders for tomorrow's trips,
 // for every company that has them turned on.
 //
-// Vercel calls this once a day (see vercel.json "crons") with the secret
+// The hosting service calls this once a day (see render.yaml) with the secret
 // CRON_SECRET. Anyone else gets "401 Unauthorized".
 // =============================================================================
 import { NextResponse, type NextRequest } from "next/server";

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { BrandMark } from "@/components/brand-mark";
 
 /** Centered card used by the login and password pages. */
 export function AuthCard({ title, subtitle, children }: {
@@ -10,12 +11,10 @@ export function AuthCard({ title, subtitle, children }: {
     <main className="flex flex-1 items-center justify-center bg-zinc-100 px-4 py-12 dark:bg-zinc-950">
       <div className="w-full max-w-sm rounded-2xl bg-white p-8 shadow-sm ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-11 w-11 items-center justify-center rounded-xl border-2 border-zinc-900 font-bold text-zinc-900 dark:border-zinc-100 dark:text-zinc-100">
-            WB
-          </div>
+          <BrandMark className="h-11 w-11 rounded-xl" />
           <div>
             <h1 className="text-xl font-semibold text-zinc-900 dark:text-zinc-50">{title}</h1>
-            {subtitle && <p className="text-sm text-zinc-500 dark:text-zinc-400">{subtitle}</p>}
+            {subtitle && <p className="text-sm text-zinc-600 dark:text-zinc-400">{subtitle}</p>}
           </div>
         </div>
         {children}
@@ -25,10 +24,10 @@ export function AuthCard({ title, subtitle, children }: {
 }
 
 export const inputClass =
-  "w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-zinc-900 outline-none focus:border-zinc-900 focus:ring-2 focus:ring-zinc-900/10 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-300";
+  "min-h-12 w-full rounded-xl border border-zinc-500 bg-white px-3 py-2 text-base text-zinc-900 outline-none focus:border-brand focus:ring-2 focus:ring-brand/40 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-100 dark:focus:border-zinc-300";
 
 export const buttonClass =
-  "w-full rounded-lg bg-zinc-900 px-4 py-2.5 font-medium text-white hover:bg-zinc-800 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white";
+  "w-full min-h-12 rounded-full bg-brand px-4 py-2.5 font-semibold text-white hover:bg-brand-dark disabled:opacity-60";
 
 export function FormMessage({ error, message }: { error?: string; message?: string }) {
   if (error)

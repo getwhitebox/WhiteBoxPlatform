@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/ui";
 import { addContainerAction } from "../actions";
 import { DetailsForm } from "../container-forms";
 
+export const metadata = { title: "Add container" };
+
 export default async function NewContainerPage() {
   const session = await requireSession();
   if (!canEditContainers(session)) redirect("/containers");

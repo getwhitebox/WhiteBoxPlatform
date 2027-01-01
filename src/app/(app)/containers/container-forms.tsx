@@ -101,7 +101,7 @@ export function StartMaintenanceForm({ action }: { action: Action }) {
         <TextField name="description" label="What's being done" required placeholder="e.g. Replace door seal" error={state.fieldErrors?.description} />
         <TextField name="vendor" label="Who's doing it (optional)" placeholder="e.g. In house, ABC Welding" />
         <div className="space-y-2 sm:col-span-2">
-          <p className="text-xs text-zinc-500 dark:text-zinc-400">The box will show as “Maintenance” until this is completed.</p>
+          <p className="text-xs text-zinc-600 dark:text-zinc-400">The box will show as “Maintenance” until this is completed.</p>
           <Status state={state} />
           <button type="submit" disabled={pending} className={btn.primary}>
             {pending ? "Saving…" : "Start maintenance"}
@@ -116,7 +116,7 @@ export function CompleteMaintenanceForm({ action }: { action: Action }) {
   const { state, formAction, pending, ref } = useForm(action);
   return (
     <form ref={ref} action={formAction} className="mt-2 flex flex-wrap items-end gap-2">
-      <TextField name="cost" label="Cost ($, optional)" inputMode="numeric" error={state.fieldErrors?.cost} className="w-32" />
+      <TextField name="cost" label="Cost ($, optional)" inputMode="decimal" error={state.fieldErrors?.cost} className="w-32" />
       <TextField name="note" label="Note (optional)" className="min-w-0 flex-1 basis-48" />
       <button type="submit" disabled={pending} className={btn.primary}>
         {pending ? "Saving…" : "Mark complete"}
@@ -193,7 +193,7 @@ export function IssueForm({ action, cancelHref, companyId, containerId }: {
             defaultValue={v("description")}
           />
         </div>
-        <p className="text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="text-xs text-zinc-600 dark:text-zinc-400">
           The date, your name and the job site the box is at are recorded automatically.
         </p>
       </FieldGroup>
@@ -249,7 +249,7 @@ export function DetailsForm({ action, types, yards, initial, isNew, cancelHref }
           <SelectField name="condition" label="Overall condition" defaultValue={v("condition") || "GOOD"} options={opts(CONTAINER_CONDITION_LABELS)} />
           <TextField name="serialNumber" label="Serial / manufacturer number" defaultValue={v("serialNumber")} />
           <TextField name="acquiredOn" label="Date acquired" type="date" defaultValue={v("acquiredOn")} error={err("acquiredOn")} />
-          <TextField name="acquisitionCost" label="Purchase cost ($)" inputMode="numeric" defaultValue={v("acquisitionCost")} error={err("acquisitionCost")} />
+          <TextField name="acquisitionCost" label="Purchase cost ($)" inputMode="decimal" defaultValue={v("acquisitionCost")} error={err("acquisitionCost")} />
           <TextArea className="sm:col-span-2" name="notes" label="Notes" defaultValue={v("notes")} />
         </div>
       </FieldGroup>

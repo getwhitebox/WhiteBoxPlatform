@@ -9,6 +9,8 @@ import { ContainerTypeForm } from "./type-form";
 
 const dollars = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
 
+export const metadata = { title: "Container types" };
+
 export default async function ContainerTypesPage() {
   const session = await requireSession();
   if (!canManageSettings(session)) redirect("/");

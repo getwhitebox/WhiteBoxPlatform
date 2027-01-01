@@ -7,6 +7,8 @@ export type ActionState = {
   /** Values the person typed, so the form keeps them after an error. */
   values?: Record<string, string>;
   message?: string;
+  /** Someone with the same phone or email is already saved. */
+  duplicate?: { id: string; name: string; match: "phone number" | "email address" };
 };
 
 /** Turn a form submission into a plain object of trimmed strings. */

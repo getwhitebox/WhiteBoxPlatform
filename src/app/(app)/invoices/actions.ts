@@ -44,7 +44,7 @@ export async function createInvoiceAction(customerId: string, _prev: ActionState
     id = await createManualInvoice(session, customerId, parsed.data, lines);
   }, values);
   if (failed) return failed;
-  redirect(`/invoices/${id}`);
+  redirect(`/invoices/${id}?done=invoice`);
 }
 
 export async function addLineAction(invoiceId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {

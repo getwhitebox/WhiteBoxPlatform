@@ -23,7 +23,7 @@ export async function createJobSiteAction(
     id = (await createJobSite(session, customerId, parsed.data)).id;
   }, values);
   if (failed) return failed;
-  redirect(`/sites/${id}`);
+  redirect(`/sites/${id}?done=site`);
 }
 
 export async function updateJobSiteAction(
@@ -38,7 +38,7 @@ export async function updateJobSiteAction(
 
   const failed = await runAction(() => updateJobSite(session, id, parsed.data).then(() => {}), values);
   if (failed) return failed;
-  redirect(`/sites/${id}`);
+  redirect(`/sites/${id}?done=site`);
 }
 
 export async function addJobSiteNoteAction(

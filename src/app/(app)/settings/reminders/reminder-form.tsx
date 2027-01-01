@@ -3,12 +3,13 @@ import { useActionState } from "react";
 import { FieldGroup, FormError, TextField } from "@/components/form-fields";
 import { btn } from "@/components/ui";
 import type { ActionState } from "@/server/forms";
+import { formatPhone } from "@/lib/format";
 
 type Action = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
 export function ReminderSettingsForm({ action, initial }: {
   action: Action;
-  initial: { remindDayBefore: boolean; remindOnMyWay: boolean; reminderReplyTo: string | null; reminderPhone: string | null };
+  initial: { remindDayBefore: boolean; remindOnMyWay: boolean; reminderReplyTo: string | null; reminderPhone: string | null; textNumber: string | null; remindByText: boolean };
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   return (
@@ -25,6 +26,12 @@ export function ReminderSettingsForm({ action, initial }: {
           <input type="checkbox" name="remindOnMyWay" defaultChecked={initial.remindOnMyWay} className="mt-1" />
           <span>
             <strong>On our way</strong> – sent when the driver taps “On my way” (“arriving in about 30 minutes”).
+          </span>
+        </label>
+        <label className="flex items-start gap-2 text-sm text-zinc-800 dark:text-zinc-200">
+          <input type="checkbox" name="remindByText" defaultChecked={initial.remindByText} className="mt-1" />
+          <span>
+            <strong>Also send these as texts</strong> – to customers who agreed to get texts.
           </span>
         </label>
       </FieldGroup>
@@ -44,6 +51,14 @@ export function ReminderSettingsForm({ action, initial }: {
             label="Phone number to call"
             type="tel"
             defaultValue={state.values?.reminderPhone ?? initial.reminderPhone ?? ""}
+          />
+          <TextField
+            name="textNumber"
+            label="Number texts are sent from"
+            type="tel"
+            hint="Your Twilio-enabled business number. Leave empty to turn texting off."
+            defaultValue={state.values?.textNumber ?? formatPhone(initial.textNumber)}
+            error={state.fieldErrors?.textNumber}
           />
         </div>
       </FieldGroup>

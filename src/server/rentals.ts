@@ -26,9 +26,10 @@ export const OPEN_STATUSES = ["RESERVED", "ACTIVE"] as const;
 // ----------------------------------------------------------------- helpers ---
 
 /** Today's date in the company's time zone, as YYYY-MM-DD. */
-export function todayIn(timeZone: string) {
-  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+export function dateIn(timeZone: string, at: Date) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
 }
+export const todayIn = (timeZone: string) => dateIn(timeZone, new Date());
 const toDate = (iso: string) => new Date(`${iso}T00:00:00Z`);
 const dateField = z.iso.date("Enter a valid date.");
 
@@ -126,6 +127,8 @@ export async function getNewRentalOptions(session: Session, projectId: string) {
         issues: { where: { status: "OPEN" }, select: { type: true, severity: true } },
       },
     });
+    // Boxes in good shape first.
+    containers.sort((a, b) => Number(a.issues.length > 0) - Number(b.issues.length > 0));
     return { site, containers };
   });
 }
@@ -134,7 +137,7 @@ export async function getYards(session: Session) {
   return withUser(session.userId, (db) =>
     db.location.findMany({
       where: { companyId: session.company.id, archivedAt: null },
-      orderBy: { name: "asc" },
+      orderBy: [{ currentContainers: { _count: "desc" } }, { name: "asc" }], // busiest yard first: it's the default choice
       select: { id: true, name: true },
     }),
   );

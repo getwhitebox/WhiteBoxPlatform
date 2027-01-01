@@ -12,8 +12,9 @@ import { createJobSite, jobSiteSchema } from "../src/server/job-sites";
 import { createRentals, newRentalSchema, todayIn } from "../src/server/rentals";
 import {
   cancelJob, completeJob, getScheduleSettings, jobTypesFor, listDay, markOnMyWay, moveStop,
-  rescheduleJob, scheduleJob, scheduleSchema,
+  insideCheckSchema, recordInsideCheck, rescheduleJob, scheduleJob, scheduleSchema,
 } from "../src/server/jobs";
+import { addJobPhotos, sendJobPhotos } from "../src/server/job-photos";
 
 const owner = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 const ok = (label: string, cond: boolean) => { console.log(`${cond ? "PASS" : "FAIL"}  ${label}`); if (!cond) process.exitCode = 1; };
@@ -54,7 +55,24 @@ async function main() {
   let j = await owner.job.findUniqueOrThrow({ where: { id: delivery.id } });
   ok("on my way recorded", j.status === "EN_ROUTE" && j.onMyWayAt !== null && j.plannedTime === "11:30");
 
-  await completeJob(session, delivery.id, { cleanliness: "CLEAN", note: null });
+  // Safety: nobody inside the box
+  const plain = { cleanliness: null, note: null };
+  await refused("can't finish a trip without the inside check", () => completeJob(session, delivery.id, plain), /inside check/);
+  await refused("an empty box can't be confirmed by the customer", () => recordInsideCheck(session, delivery.id, { method: "CUSTOMER_CONFIRMED", confirmedBy: "Pat" }), /look inside it yourself/);
+  ok("a customer's confirmation needs a name", !insideCheckSchema.safeParse({ method: "CUSTOMER_CONFIRMED", confirmedBy: " " }).success);
+  await owner.insideCheck.create({ data: { companyId: company.id, jobId: delivery.id, method: "LOOKED_INSIDE", checkedByUserId: admin.id, createdAt: new Date(Date.now() - 26 * 3600_000) } });
+  await refused("yesterday's check doesn't count", () => completeJob(session, delivery.id, plain), /inside check/);
+  await recordInsideCheck(session, delivery.id, { method: "LOOKED_INSIDE", confirmedBy: null });
+
+  // Trip photos (records only; no image files are uploaded here).
+  const photo = () => `${company.id}/jobs/${delivery.id}/${crypto.randomUUID()}.jpg|120000`;
+  await refused("photos from another trip are refused", () => completeJob(session, delivery.id, { cleanliness: "CLEAN", note: null }, [`${company.id}/jobs/${crypto.randomUUID()}/${crypto.randomUUID()}.jpg|1000`]), /photo/);
+  await completeJob(session, delivery.id, { cleanliness: "CLEAN", note: null }, [photo(), photo()]);
+  await addJobPhotos(session, delivery.id, [photo()]);
+  ok("photos saved with the trip (2 + 1 added later)", (await owner.jobPhoto.count({ where: { jobId: delivery.id } })) === 3);
+  await refused("no more than 10 photos per trip", () => addJobPhotos(session, delivery.id, Array.from({ length: 8 }, photo)), /Up to 10 photos/);
+  await refused("can't email photos without an email address", () => sendJobPhotos(session, delivery.id, "EMAIL"), /no email address/);
+  await refused("can't text photos without a phone number", () => sendJobPhotos(session, delivery.id, "SMS"), /no phone number/);
   let c = await owner.container.findUniqueOrThrow({ where: { id: box.id } });
   j = await owner.job.findUniqueOrThrow({ where: { id: delivery.id } });
   ok("completing delivery puts box On rent at the site", c.status === "ON_RENT" && c.currentProjectId === site.id && j.status === "COMPLETED");
@@ -62,11 +80,13 @@ async function main() {
   ok("history entries are linked to the trip", linked >= 2);
 
   const toStorage = await sj(session, rentalId, scheduleSchema.parse({ type: "TO_STORAGE", date: today }));
+  await recordInsideCheck(session, toStorage.id, { method: "CUSTOMER_CONFIRMED", confirmedBy: "Pat Smith" });
   await completeJob(session, toStorage.id, { cleanliness: null, note: null });
   c = await owner.container.findUniqueOrThrow({ where: { id: box.id } });
   ok("to-storage trip: box In storage at the yard", c.status === "IN_STORAGE" && c.currentLocationId !== null);
 
   const fromStorage = await sj(session, rentalId, scheduleSchema.parse({ type: "FROM_STORAGE", date: today, deliverTo: "NEW_ADDRESS" }));
+  await recordInsideCheck(session, fromStorage.id, { method: "LOOKED_INSIDE", confirmedBy: null });
   await completeJob(session, fromStorage.id, { cleanliness: null, note: null });
   const r = await owner.rental.findUniqueOrThrow({ where: { id: rentalId } });
   ok("from-storage trip: box at the new address", r.location === "NEW_ADDRESS");
@@ -74,6 +94,7 @@ async function main() {
   const pickup = await sj(session, rentalId, scheduleSchema.parse({ type: "PICKUP", date: today }));
   // ordering: add a second trip today for another flow and swap order
   const day1 = await listDay(session, today);
+  ok("day view shows who checked", day1.find((d) => d.id === toStorage.id)?.insideChecks[0]?.confirmedBy === "Pat Smith");
   ok("day view lists today's trips", day1.some((d) => d.id === pickup.id));
   const idx = day1.findIndex((d) => d.id === pickup.id);
   if (idx > 0) {
@@ -81,6 +102,7 @@ async function main() {
     const day2 = await listDay(session, today);
     ok("moving a stop up changes the order", day2.findIndex((d) => d.id === pickup.id) === idx - 1);
   }
+  await recordInsideCheck(session, pickup.id, { method: "LOOKED_INSIDE", confirmedBy: null });
   await completeJob(session, pickup.id, { cleanliness: "NEEDS_SWEEP", note: null });
   c = await owner.container.findUniqueOrThrow({ where: { id: box.id } });
   ok("pickup trip: box Available, rental Ended", c.status === "AVAILABLE" && (await owner.rental.findUniqueOrThrow({ where: { id: rentalId } })).status === "ENDED");

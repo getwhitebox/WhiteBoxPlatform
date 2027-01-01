@@ -12,9 +12,12 @@ import { checkSupabaseConfig, configProblemPage } from "@/lib/config";
 
 // Pages anyone can open without logging in.
 // "/api/cron" is protected by its own secret (see the route).
+// "/api/health" only says the app is running.
 // "/pay/<token>" is a customer's invoice: only reachable with its secret link.
+// "/sign/<token>" is a customer's contract: only reachable with its secret link.
 // "/api/payments" only accepts messages signed by the payment provider.
-const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth", "/api/cron", "/pay", "/api/payments"];
+// "/api/texts" only accepts messages signed by the texting service.
+const PUBLIC_PATHS = ["/login", "/forgot-password", "/auth", "/api/cron", "/api/health", "/pay", "/sign", "/api/payments", "/api/texts"];
 
 export async function proxy(request: NextRequest) {
   // If a required setting is missing or malformed, say which one (by name).
@@ -67,5 +70,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Run on every page except static files and images.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 };

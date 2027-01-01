@@ -90,7 +90,7 @@ export function ImportWizard({ categories }: { categories: { id: string; name: s
           <li>In Square, open <strong>Customers</strong> → <strong>Customer directory</strong>.</li>
           <li>Choose <strong>Export customers</strong> and download the CSV file.</li>
         </ol>
-        <p className="mt-2 text-xs text-zinc-500 dark:text-zinc-400">
+        <p className="mt-2 text-xs text-zinc-600 dark:text-zinc-400">
           Nothing in Square is changed. The file is only read.
         </p>
       </Card>
@@ -106,7 +106,7 @@ export function ImportWizard({ categories }: { categories: { id: string; name: s
           onChange={(e) => onFile(e.target.files?.[0])}
           className="block w-full text-sm text-zinc-700 file:mr-3 file:rounded-lg file:border-0 file:bg-zinc-900 file:px-3.5 file:py-2 file:text-sm file:font-medium file:text-white dark:text-zinc-300 dark:file:bg-zinc-100 dark:file:text-zinc-900"
         />
-        {pending && !results && <p className="mt-2 text-sm text-zinc-500">Checking {fileName}…</p>}
+        {pending && !results && <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Checking {fileName}…</p>}
         {error && (
           <p role="alert" className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 dark:bg-red-950 dark:text-red-300">
             {error}
@@ -129,7 +129,7 @@ export function ImportWizard({ categories }: { categories: { id: string; name: s
 
           <div className="max-h-96 overflow-auto rounded-xl ring-1 ring-zinc-200 dark:ring-zinc-800">
             <table className="w-full text-left text-sm">
-              <thead className="sticky top-0 bg-zinc-50 text-xs text-zinc-500 dark:bg-zinc-950 dark:text-zinc-400">
+              <thead className="sticky top-0 bg-zinc-50 text-xs text-zinc-600 dark:bg-zinc-950 dark:text-zinc-400">
                 <tr>
                   <th className="px-3 py-2">Row</th>
                   <th className="px-3 py-2">Customer</th>
@@ -139,14 +139,14 @@ export function ImportWizard({ categories }: { categories: { id: string; name: s
               <tbody className="divide-y divide-zinc-200 dark:divide-zinc-800">
                 {shown.map((r) => (
                   <tr key={r.row}>
-                    <td className="px-3 py-2 tabular-nums text-zinc-500">{r.row}</td>
+                    <td className="px-3 py-2 tabular-nums text-zinc-600 dark:text-zinc-400">{r.row}</td>
                     <td className="px-3 py-2">
                       <div className="font-medium text-zinc-900 dark:text-zinc-100">{r.name}</div>
-                      <div className="text-xs text-zinc-500 dark:text-zinc-400">{r.detail}</div>
+                      <div className="text-xs text-zinc-600 dark:text-zinc-400">{r.detail}</div>
                     </td>
                     <td className="px-3 py-2">
                       <Badge tone={OUTCOME[r.outcome].tone}>{OUTCOME[r.outcome].label}</Badge>
-                      {r.reason && <div className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">{r.reason}</div>}
+                      {r.reason && <div className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">{r.reason}</div>}
                     </td>
                   </tr>
                 ))}
@@ -159,7 +159,7 @@ export function ImportWizard({ categories }: { categories: { id: string; name: s
               <label htmlFor="categoryId" className="block text-sm font-medium text-zinc-700 dark:text-zinc-300">
                 Category for the new customers (optional)
               </label>
-              <select id="categoryId" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={`${fieldClass} w-auto`}>
+              <select id="categoryId" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={`${fieldClass} w-auto!`}>
                 <option value="">— None, I&apos;ll set them later —</option>
                 {categories.map((c) => (
                   <option key={c.id} value={c.id}>

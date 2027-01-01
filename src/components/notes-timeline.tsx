@@ -11,7 +11,7 @@ export function NotesTimeline({ notes, timeZone }: {
       {notes.map((n) => (
         <li key={n.id} className="rounded-xl bg-zinc-50 p-3 dark:bg-zinc-950">
           <p className="whitespace-pre-wrap text-sm text-zinc-900 dark:text-zinc-100">{n.body}</p>
-          <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+          <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
             {n.author?.fullName ?? n.author?.email ?? "Unknown"} · {formatDateTime(n.createdAt, timeZone)}
           </p>
         </li>

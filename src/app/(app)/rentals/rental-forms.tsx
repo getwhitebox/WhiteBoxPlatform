@@ -2,7 +2,7 @@
 // Forms for adding boxes to a job site and moving rented boxes.
 import Link from "next/link";
 import { useActionState, useMemo, useState } from "react";
-import { FieldGroup, FormError, SelectField, TextArea, TextField } from "@/components/form-fields";
+import { fieldClass, FieldGroup, FormError, SelectField, TextArea, TextField } from "@/components/form-fields";
 import { Badge, btn } from "@/components/ui";
 import { CLEANLINESS_LABELS, DOOR_FACING_OPTIONS, ISSUE_SEVERITY_LABELS, ISSUE_TYPE_LABELS } from "@/lib/labels";
 import type { ActionState } from "@/server/forms";
@@ -24,10 +24,13 @@ type BoxOption = {
   defaults: { rate: number | null; delivery: number | null; pickup: number | null };
 };
 
-export function AddBoxesForm({ action, boxes, today, cancelHref, placementDefault, doorDefault }: {
+export function AddBoxesForm({ action, boxes, today, cancelHref, placementDefault, doorDefault, days, nextWorkDay }: {
   action: Action;
   boxes: BoxOption[];
   today: string;
+  /** The coming days: closed or not, and trips already planned. */
+  days: Record<string, { closed: boolean; trips: number }>;
+  nextWorkDay: string;
   cancelHref: string;
   placementDefault: string;
   doorDefault: string;
@@ -36,6 +39,11 @@ export function AddBoxesForm({ action, boxes, today, cancelHref, placementDefaul
   const [selected, setSelected] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
   const [already, setAlready] = useState(false);
+  const [scheduleIt, setScheduleIt] = useState(true);
+  const [date, setDate] = useState(nextWorkDay);
+  const day = days[date];
+  const dayNote = date && date < today ? "That date has passed." : day?.closed ? "You're closed that day." : day?.trips ? `${day.trips} trip${day.trips === 1 ? "" : "s"} already planned that day.` : undefined;
+  const nextFree = boxes.find((b) => !selected.includes(b.id) && b.issues.length === 0);
   const shown = useMemo(
     () => boxes.filter((b) => b.unitNumber.toLowerCase().includes(filter.trim().toLowerCase())),
     [boxes, filter],
@@ -50,15 +58,20 @@ export function AddBoxesForm({ action, boxes, today, cancelHref, placementDefaul
         {selected.map((id) => (
           <input key={id} type="hidden" name="containerIds" value={id} />
         ))}
+        {nextFree && (
+          <button type="button" onClick={() => setSelected((s) => [...s, nextFree.id])} className={btn.secondary}>
+            {selected.length ? "Add" : "Pick"} the next good box ({nextFree.unitNumber})
+          </button>
+        )}
         <input
           aria-label="Filter boxes"
           placeholder="Type to filter, e.g. WB01"
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          className="w-full max-w-xs rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+          className={`${fieldClass} max-w-xs`}
         />
         {boxes.length === 0 ? (
-          <p className="text-sm text-zinc-500">No boxes are available right now.</p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">No boxes are available right now.</p>
         ) : (
           <ul className="grid max-h-80 grid-cols-2 gap-2 overflow-auto sm:grid-cols-4">
             {shown.map((b) => {
@@ -72,7 +85,7 @@ export function AddBoxesForm({ action, boxes, today, cancelHref, placementDefaul
                     className={
                       "w-full rounded-xl p-2 text-left ring-1 " +
                       (on
-                        ? "bg-zinc-900 text-white ring-zinc-900 dark:bg-zinc-100 dark:text-zinc-900"
+                        ? "bg-brand text-white ring-brand"
                         : "bg-white ring-zinc-300 hover:bg-zinc-50 dark:bg-zinc-900 dark:ring-zinc-700")
                     }
                   >
@@ -108,26 +121,36 @@ export function AddBoxesForm({ action, boxes, today, cancelHref, placementDefaul
             name="rate"
             label="Rate ($)"
             required
-            inputMode="numeric"
+            inputMode="decimal"
             defaultValue={v("rate", dollars(firstDefaults?.rate ?? null))}
             error={state.fieldErrors?.rate}
           />
           <SelectField name="ratePeriod" label="Per" defaultValue={v("ratePeriod", "MONTHLY")} options={PERIODS} />
-          <TextField key={`d-${firstDefaults?.delivery}`} name="deliveryFee" label="Delivery fee ($)" inputMode="numeric" defaultValue={v("deliveryFee", dollars(firstDefaults?.delivery ?? null))} error={state.fieldErrors?.deliveryFee} />
-          <TextField key={`p-${firstDefaults?.pickup}`} name="pickupFee" label="Pickup fee ($)" inputMode="numeric" defaultValue={v("pickupFee", dollars(firstDefaults?.pickup ?? null))} error={state.fieldErrors?.pickupFee} />
+          <TextField key={`d-${firstDefaults?.delivery}`} name="deliveryFee" label="Delivery fee ($)" inputMode="decimal" defaultValue={v("deliveryFee", dollars(firstDefaults?.delivery ?? null))} error={state.fieldErrors?.deliveryFee} />
+          <TextField key={`p-${firstDefaults?.pickup}`} name="pickupFee" label="Pickup fee ($)" inputMode="decimal" defaultValue={v("pickupFee", dollars(firstDefaults?.pickup ?? null))} error={state.fieldErrors?.pickupFee} />
         </div>
       </FieldGroup>
 
       <FieldGroup title="3. Delivery">
         <label className="flex items-center gap-2 text-sm text-zinc-800 dark:text-zinc-200">
           <input type="checkbox" name="alreadyDelivered" checked={already} onChange={(e) => setAlready(e.target.checked)} />
-          This box is <strong>already at the customer</strong> (entering an existing rental)
+          <span>This box is <strong>already at the customer</strong> (entering an existing rental)</span>
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
           {already ? (
             <TextField name="deliveredOn" label="Date it was delivered" type="date" required defaultValue={v("deliveredOn")} error={state.fieldErrors?.deliveredOn} />
           ) : (
-            <TextField name="plannedStartDate" label="Planned delivery date" type="date" defaultValue={v("plannedStartDate", today)} />
+            <>
+              <TextField name="plannedStartDate" label="Delivery date" type="date" required={scheduleIt} value={date} onValue={setDate} hint={dayNote} error={state.fieldErrors?.plannedStartDate} />
+              {scheduleIt && <TextField name="plannedTime" label="Arrival time (optional)" type="time" defaultValue={v("plannedTime")} error={state.fieldErrors?.plannedTime} />}
+              <label className="flex items-start gap-2 text-sm text-zinc-800 sm:col-span-2 dark:text-zinc-200">
+                <input type="checkbox" name="scheduleDelivery" checked={scheduleIt} onChange={(e) => setScheduleIt(e.target.checked)} />
+                <span>
+                  Put the delivery on the schedule now
+                  <span className="block text-zinc-600 dark:text-zinc-400">This also creates the first invoice, the same as scheduling it later.</span>
+                </span>
+              </label>
+            </>
           )}
           <SelectField name="doorFacing" label="Doors facing" defaultValue={v("doorFacing", doorDefault)} emptyLabel="— Ask the customer —" options={DOOR_FACING_OPTIONS} />
           <TextArea className="sm:col-span-2" name="placementNotes" label="Placement notes for this box (optional)" defaultValue={v("placementNotes", placementDefault)} rows={2} />
@@ -137,7 +160,7 @@ export function AddBoxesForm({ action, boxes, today, cancelHref, placementDefaul
       <FormError error={state.error} />
       <div className="flex gap-2">
         <button type="submit" disabled={pending || selected.length === 0} className={btn.primary}>
-          {pending ? "Saving…" : already ? `Add ${selected.length || ""} existing rental${selected.length === 1 ? "" : "s"}` : `Reserve ${selected.length || ""} box${selected.length === 1 ? "" : "es"}`}
+          {pending ? "Saving…" : already ? `Add ${selected.length || ""} existing rental${selected.length === 1 ? "" : "s"}` : `Reserve ${selected.length || ""} box${selected.length === 1 ? "" : "es"}${scheduleIt ? " and schedule" : ""}`}
         </button>
         <Link href={cancelHref} className={btn.secondary}>
           Cancel
@@ -206,10 +229,10 @@ export function TermsForm({ action, initial }: { action: Action; initial: Record
     <details open={Boolean(state.error)}>
       <summary className={`${btn.link} cursor-pointer`}>Edit price & notes</summary>
       <form action={formAction} className="mt-3 grid gap-3 sm:grid-cols-4">
-        <TextField name="rate" label="Rate ($)" required inputMode="numeric" defaultValue={v("rate")} error={state.fieldErrors?.rate} />
+        <TextField name="rate" label="Rate ($)" required inputMode="decimal" defaultValue={v("rate")} error={state.fieldErrors?.rate} />
         <SelectField name="ratePeriod" label="Per" defaultValue={v("ratePeriod")} options={PERIODS} />
-        <TextField name="deliveryFee" label="Delivery fee ($)" inputMode="numeric" defaultValue={v("deliveryFee")} />
-        <TextField name="pickupFee" label="Pickup fee ($)" inputMode="numeric" defaultValue={v("pickupFee")} />
+        <TextField name="deliveryFee" label="Delivery fee ($)" inputMode="decimal" defaultValue={v("deliveryFee")} />
+        <TextField name="pickupFee" label="Pickup fee ($)" inputMode="decimal" defaultValue={v("pickupFee")} />
         <TextField className="sm:col-span-2" name="plannedEndDate" label="Expected end date" type="date" defaultValue={v("plannedEndDate")} />
         <SelectField className="sm:col-span-2" name="doorFacing" label="Doors facing" defaultValue={v("doorFacing")} emptyLabel="— Not set —" options={DOOR_FACING_OPTIONS} />
         <TextArea className="sm:col-span-4" name="placementNotes" label="Placement notes" rows={2} defaultValue={v("placementNotes")} />

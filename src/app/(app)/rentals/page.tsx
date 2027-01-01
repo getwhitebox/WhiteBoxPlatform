@@ -17,6 +17,8 @@ const TABS: { value: RentalFilter; label: string; count?: keyof Awaited<ReturnTy
 ];
 const TONE = { RESERVED: "amber", ACTIVE: "blue", ENDED: "gray", CANCELLED: "gray" } as const;
 
+export const metadata = { title: "Rentals" };
+
 export default async function RentalsPage({ searchParams }: { searchParams: Promise<{ show?: string; q?: string }> }) {
   const { show = "open", q = "" } = await searchParams;
   const session = await requireSession();
@@ -41,7 +43,7 @@ export default async function RentalsPage({ searchParams }: { searchParams: Prom
           </>
         }
       />
-      <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">To rent a box, open the customer&apos;s job site and choose “Add boxes”.</p>
+      <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">To rent a box, open the customer&apos;s job site and choose “Add boxes”.</p>
 
       <nav aria-label="Rental views" className="mb-3 flex flex-wrap gap-2">
         {TABS.map((t) => (
@@ -69,7 +71,7 @@ export default async function RentalsPage({ searchParams }: { searchParams: Prom
       </form>
 
       {rentals.length === 0 ? (
-        <EmptyState>No rentals here.</EmptyState>
+        <EmptyState action={<Link href="/sites" className={btn.secondary}>Go to job sites</Link>}>No rentals here. A rental starts when you add a box to a job site.</EmptyState>
       ) : (
         <ul className="divide-y divide-zinc-200 overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-200 dark:divide-zinc-800 dark:bg-zinc-900 dark:ring-zinc-800">
           {rentals.map((r) => {
@@ -82,7 +84,7 @@ export default async function RentalsPage({ searchParams }: { searchParams: Prom
                   <span className="w-16 font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{r.container.unitNumber}</span>
                   <div className="min-w-0 flex-1 basis-48">
                     <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">{r.project.customer.displayName}</p>
-                    <p className="truncate text-sm text-zinc-500 dark:text-zinc-400">{r.project.name}</p>
+                    <p className="truncate text-sm text-zinc-600 dark:text-zinc-400">{r.project.name}</p>
                   </div>
                   <Badge tone={long ? "red" : TONE[r.status]}>{rentalStage(r)}</Badge>
                   <span className="w-40 text-sm text-zinc-600 dark:text-zinc-400">

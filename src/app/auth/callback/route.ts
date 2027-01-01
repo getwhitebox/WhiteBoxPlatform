@@ -1,9 +1,11 @@
 // Handles the link in password-reset (and similar) emails from Supabase.
 import { NextResponse, type NextRequest } from "next/server";
+import { appUrl } from "@/lib/app-url";
 import { createSupabaseServer } from "@/lib/supabase/server";
 
 export async function GET(request: NextRequest) {
-  const { searchParams, origin } = request.nextUrl;
+  const { searchParams } = request.nextUrl;
+  const origin = appUrl();
   const code = searchParams.get("code");
   const next = searchParams.get("next") ?? "/";
   // Only allow redirects within this site.

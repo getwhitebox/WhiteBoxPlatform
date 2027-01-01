@@ -47,7 +47,7 @@ export function BillingSettingsForm({ action, initial }: { action: Action; initi
           <TextField
             name="billingDaysBefore"
             label="Create them this many days before they're due"
-            inputMode="numeric"
+            inputMode="decimal"
             defaultValue={v?.billingDaysBefore ?? String(initial.billingDaysBefore)}
             error={err("billingDaysBefore")}
           />
@@ -69,7 +69,7 @@ export function BillingSettingsForm({ action, initial }: { action: Action; initi
           <TextField
             name="nextInvoiceNumber"
             label="Next number"
-            inputMode="numeric"
+            inputMode="decimal"
             defaultValue={v?.nextInvoiceNumber ?? String(initial.nextInvoiceNumber)}
             error={err("nextInvoiceNumber")}
           />
@@ -88,7 +88,7 @@ export function BillingSettingsForm({ action, initial }: { action: Action; initi
           <TextField
             name="taxRate"
             label="Rate when the city isn't known (%)"
-            inputMode="numeric"
+            inputMode="decimal"
             defaultValue={v?.taxRate ?? (initial.taxRateBps / 100).toString()}
             error={err("taxRate")}
             hint="Used only for charges with no tax area, e.g. an invoice without a job site."

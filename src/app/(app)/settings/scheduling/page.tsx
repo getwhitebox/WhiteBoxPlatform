@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/ui";
 import { saveScheduleSettingsAction } from "./actions";
 import { ScheduleSettingsForm } from "./settings-form";
 
+export const metadata = { title: "Scheduling settings" };
+
 export default async function SchedulingSettingsPage() {
   const session = await requireSession();
   if (!canManageSettings(session)) redirect("/");

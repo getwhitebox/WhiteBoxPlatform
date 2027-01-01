@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/ui";
 import { reportIssueAction } from "../../actions";
 import { IssueForm } from "../../container-forms";
 
+export const metadata = { title: "Report an issue" };
+
 export default async function ReportIssuePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();

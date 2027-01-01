@@ -3,6 +3,7 @@ import Link from "next/link";
 import { requireSession } from "@/lib/session";
 import { JOB_SITE_STATUS_LABELS, listJobSites } from "@/server/job-sites";
 import { fieldClass } from "@/components/form-fields";
+import { Avatar } from "@/components/avatar";
 import { Badge, btn, EmptyState, PageHeader } from "@/components/ui";
 import type { ProjectStatus } from "@/generated/prisma/client";
 
@@ -14,6 +15,8 @@ const FILTERS = [
   { value: "COMPLETED", label: "Completed" },
   { value: "CANCELLED", label: "Cancelled" },
 ];
+
+export const metadata = { title: "Job sites" };
 
 export default async function JobSitesPage({
   searchParams,
@@ -46,7 +49,7 @@ export default async function JobSitesPage({
         <label htmlFor="status" className="sr-only">
           Status
         </label>
-        <select id="status" name="status" defaultValue={valid} className={`${fieldClass} w-auto`}>
+        <select id="status" name="status" defaultValue={valid} className={`${fieldClass} w-auto!`}>
           {FILTERS.map((f) => (
             <option key={f.value} value={f.value}>
               {f.label}
@@ -59,7 +62,7 @@ export default async function JobSitesPage({
       </form>
 
       {sites.length === 0 ? (
-        <EmptyState>{q ? "No job sites match your search." : "No job sites here yet."}</EmptyState>
+        <EmptyState action={<Link href="/customers" className={btn.secondary}>Go to customers</Link>}>{q ? "No job sites match your search." : "No job sites here yet. Open a customer to add one."}</EmptyState>
       ) : (
         <ul className="divide-y divide-zinc-200 overflow-hidden rounded-2xl bg-white ring-1 ring-zinc-200 dark:divide-zinc-800 dark:bg-zinc-900 dark:ring-zinc-800">
           {sites.map((s) => (
@@ -68,9 +71,10 @@ export default async function JobSitesPage({
                 href={`/sites/${s.id}`}
                 className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-zinc-50 dark:hover:bg-zinc-800/60"
               >
-                <div className="min-w-0 flex-1 basis-56">
+                <Avatar name={s.customer.displayName} />
+                <div className="min-w-0 flex-1 basis-48">
                   <p className="truncate font-medium text-zinc-900 dark:text-zinc-100">{s.name}</p>
-                  <p className="truncate text-sm text-zinc-500 dark:text-zinc-400">
+                  <p className="truncate text-sm text-zinc-600 dark:text-zinc-400">
                     {s.customer.displayName}
                     {s.siteCity && ` · ${s.siteCity}`}
                     {s.customerReference && ` · Ref ${s.customerReference}`}

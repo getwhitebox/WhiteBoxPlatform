@@ -7,6 +7,8 @@ import { Card, PageHeader } from "@/components/ui";
 import { createInvoiceAction } from "../actions";
 import { NewInvoiceForm } from "../invoice-forms";
 
+export const metadata = { title: "New invoice" };
+
 export default async function NewInvoicePage({ searchParams }: { searchParams: Promise<{ customer?: string; site?: string }> }) {
   const { customer = "", site } = await searchParams;
   const session = await requireSession();

@@ -46,6 +46,8 @@ const SEVERITY_TONE = { COSMETIC: "gray", NEEDS_CLEANING: "amber", NEEDS_REPAIR:
 const money = (cents: number | null) => (cents === null ? "" : `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}`);
 const who = (u: { fullName: string | null; email: string } | null) => u?.fullName ?? u?.email ?? "System";
 
+export const metadata = { title: "Container" };
+
 export default async function ContainerPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();
@@ -74,7 +76,7 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
                   <img src={url} alt="Condition photo" className="h-24 w-24 rounded-lg object-cover ring-1 ring-zinc-300 dark:ring-zinc-700" />
                 </a>
               ) : (
-                <span className="flex h-24 w-24 items-center justify-center rounded-lg bg-zinc-100 text-xs text-zinc-500 dark:bg-zinc-800">
+                <span className="flex h-24 w-24 items-center justify-center rounded-lg bg-zinc-100 text-xs text-zinc-600 dark:text-zinc-400 dark:bg-zinc-800">
                   Photo unavailable
                 </span>
               )}
@@ -159,7 +161,7 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
                   {i.approxSize && <span className="text-sm text-zinc-600 dark:text-zinc-400">· {i.approxSize}</span>}
                 </div>
                 {i.description && <p className="mt-1 whitespace-pre-wrap text-sm text-zinc-800 dark:text-zinc-200">{i.description}</p>}
-                <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
                   Reported by {who(i.reportedBy)} · {formatDateTime(i.reportedAt, tz)}
                   {i.project && ` · at ${i.project.customer.displayName} (${i.project.name})`}
                 </p>
@@ -203,7 +205,7 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
 
       <Card title="Maintenance">
         {openMaintenance.length === 0 && maintenance.length === 0 && (
-          <p className="text-sm text-zinc-500 dark:text-zinc-400">No maintenance recorded.</p>
+          <p className="text-sm text-zinc-600 dark:text-zinc-400">No maintenance recorded.</p>
         )}
         <ul className="space-y-3">
           {openMaintenance.map((m) => (
@@ -276,7 +278,7 @@ export default async function ContainerPage({ params }: { params: Promise<{ id: 
                     )}
                   </p>
                   {e.notes && <p className="whitespace-pre-wrap text-sm text-zinc-700 dark:text-zinc-300">{e.notes}</p>}
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400">
                     {formatDateTime(e.occurredAt, tz)} · {who(e.recordedBy)}
                     {e.toLocation && ` · ${e.toLocation.name}`}
                     {e.project && (

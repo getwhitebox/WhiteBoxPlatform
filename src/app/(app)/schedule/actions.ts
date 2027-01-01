@@ -8,6 +8,8 @@ import {
   cancelJob,
   completeJob,
   completeSchema,
+  insideCheckSchema,
+  recordInsideCheck,
   markOnMyWay,
   moveStop,
   rescheduleJob,
@@ -19,6 +21,7 @@ import { formValues, validationFailed, type ActionState } from "@/server/forms";
 import { runAction } from "@/server/run-action";
 import { canManageSettings } from "@/server/permissions";
 import { sendDayBeforeNow, sendOnMyWay } from "@/server/reminders";
+import { addJobPhotos, sendJobPhotos, type PhotoChannel } from "@/server/job-photos";
 
 function refresh(rentalId?: string | null) {
   revalidatePath("/schedule");
@@ -84,6 +87,20 @@ export async function onMyWayAction(jobId: string): Promise<ActionState> {
   return { message: sent === "sent" ? "On the way – customer emailed." : "Marked on the way." };
 }
 
+export async function insideCheckAction(jobId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const session = await requireSession();
+  const values = formValues(formData);
+  const parsed = insideCheckSchema.safeParse(values);
+  if (!parsed.success) return validationFailed(parsed.error, values);
+  let rentalId: string | null = null;
+  const failed = await runAction(async () => {
+    rentalId = await recordInsideCheck(session, jobId, parsed.data);
+  }, values);
+  if (failed) return failed;
+  refresh(rentalId);
+  return { message: "Inside check saved." };
+}
+
 export async function completeJobAction(jobId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const session = await requireSession();
   const values = formValues(formData);
@@ -91,11 +108,35 @@ export async function completeJobAction(jobId: string, _prev: ActionState, formD
   if (!parsed.success) return validationFailed(parsed.error, values);
   let rentalId: string | null = null;
   const failed = await runAction(async () => {
-    rentalId = await completeJob(session, jobId, parsed.data);
+    rentalId = await completeJob(session, jobId, parsed.data, formData.getAll("photo"));
   }, values);
   if (failed) return failed;
   refresh(rentalId);
   return { message: "Trip completed." };
+}
+
+export async function addJobPhotosAction(jobId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const session = await requireSession();
+  let rentalId: string | null = null;
+  const failed = await runAction(async () => {
+    rentalId = await addJobPhotos(session, jobId, formData.getAll("photo"));
+  });
+  if (failed) return failed;
+  refresh(rentalId);
+  return { message: "Photos added." };
+}
+
+export async function sendJobPhotosAction(jobId: string, channel: PhotoChannel): Promise<ActionState> {
+  const session = await requireSession();
+  let sent = { recipient: "", count: 0, total: 0 };
+  const failed = await runAction(async () => {
+    sent = await sendJobPhotos(session, jobId, channel);
+  });
+  refresh();
+  if (failed) return failed;
+  const left = sent.total - sent.count;
+  const n = left > 0 ? `${sent.count} of ${sent.total} photos` : `${sent.count} photo${sent.count === 1 ? "" : "s"}`;
+  return { message: channel === "EMAIL" ? `Emailed ${n} to ${sent.recipient}.` : `Texted ${n} to ${sent.recipient}.${left > 0 ? " The rest didn't fit in one text; email sends them all." : ""}` };
 }
 
 export async function setDayHoursAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

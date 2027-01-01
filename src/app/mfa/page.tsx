@@ -28,7 +28,7 @@ export default async function MfaPage({
     <AuthCard title="Enter your code" subtitle="From your authenticator app">
       <CodeForm factorId={factor.id} buttonLabel="Continue" next={next} />
       <form action={signOut} className="mt-4 text-center">
-        <button type="submit" className="text-sm text-zinc-500 underline dark:text-zinc-400">
+        <button type="submit" className="text-sm text-zinc-600 underline dark:text-zinc-400">
           Sign out
         </button>
       </form>

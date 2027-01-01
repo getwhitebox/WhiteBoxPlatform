@@ -1,14 +1,15 @@
 "use client";
 // Add / edit job site form.
 import Link from "next/link";
-import { useActionState, useRef } from "react";
+import { useActionState } from "react";
+import { AddressFields } from "@/components/address-fields";
 import { FieldGroup, FormError, SelectField, TextArea, TextField } from "@/components/form-fields";
 import { btn } from "@/components/ui";
 import type { ActionState } from "@/server/forms";
+import type { Address, Place } from "@/lib/places";
 import { DOOR_FACING_OPTIONS } from "@/lib/labels";
 
 type Values = Partial<Record<string, string | null>>;
-type Address = { line1: string; line2: string; city: string; state: string; postalCode: string };
 
 const STATUS_OPTIONS = [
   { value: "QUOTE", label: "Quote (not booked yet)" },
@@ -17,9 +18,10 @@ const STATUS_OPTIONS = [
   { value: "CANCELLED", label: "Cancelled" },
 ];
 
-export function JobSiteForm({ action, initial, customerAddress, cancelHref, submitLabel, taxAreas = [] }: {
+export function JobSiteForm({ action, initial, customerAddress, cancelHref, submitLabel, places, taxAreas = [] }: {
   action: (prev: ActionState, formData: FormData) => Promise<ActionState>;
   initial?: Values;
+  places: Place[];
   /** Sales tax areas to choose from (empty list = no choice shown). */
   taxAreas?: { id: string; name: string; code: string }[];
   /** The customer's own address, for the "same as customer" button. */
@@ -28,38 +30,37 @@ export function JobSiteForm({ action, initial, customerAddress, cancelHref, subm
   submitLabel: string;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
-  const formRef = useRef<HTMLFormElement>(null);
   const v = (name: string) => state.values?.[name] ?? initial?.[name] ?? "";
   const err = (name: string) => state.fieldErrors?.[name];
   const hasNewAddress = Boolean(v("newAddressLine1") || v("newCity"));
   const areaOptions = taxAreas.map((a) => ({ value: a.id, label: `${a.name} (${a.code})` }));
 
-  function copyCustomerAddress() {
-    const form = formRef.current;
-    if (!form || !customerAddress) return;
-    const set = (name: string, value: string) => {
-      const el = form.elements.namedItem(name) as HTMLInputElement | null;
-      if (el) el.value = value;
-    };
-    set("siteAddressLine1", customerAddress.line1);
-    set("siteAddressLine2", customerAddress.line2);
-    set("siteCity", customerAddress.city);
-    set("siteState", customerAddress.state || "UT");
-    set("sitePostalCode", customerAddress.postalCode);
-    const name = form.elements.namedItem("name") as HTMLInputElement | null;
-    if (name && !name.value && customerAddress.line1) name.value = customerAddress.line1;
-  }
-
   return (
-    <form ref={formRef} action={formAction} className="max-w-3xl space-y-4">
-      <FieldGroup title="Job site">
+    <form action={formAction} className="max-w-3xl space-y-4">
+      <FieldGroup title="Delivery address" description="Where the box is dropped off.">
+        <AddressFields names={{ line1: "siteAddressLine1", line2: "siteAddressLine2", city: "siteCity", state: "siteState", postalCode: "sitePostalCode" }} value={v} error={err} places={places} copyFrom={customerAddress}>
+          {taxAreas.length > 0 && (
+            <SelectField
+              className="sm:col-span-6"
+              name="taxAreaId"
+              label="Sales tax area"
+              defaultValue={v("taxAreaId")}
+              emptyLabel="Automatic (from the city)"
+              options={areaOptions}
+              hint="Choose by hand if the address is outside city limits (e.g. unincorporated Washington County)."
+              error={err("taxAreaId")}
+            />
+          )}
+        </AddressFields>
+      </FieldGroup>
+
+      <FieldGroup title="Name and status">
         <div className="grid gap-3 sm:grid-cols-2">
           <TextField
             className="sm:col-span-2"
             name="name"
-            label="Job site name"
-            required
-            hint='Usually the street address, e.g. "12 Oak St" or "12 Oak St – water damage"'
+            label="Job site name (optional)"
+            hint='Leave empty to use the street address, or add a note, e.g. "12 Oak St – water damage"'
             defaultValue={v("name")}
             error={err("name")}
           />
@@ -74,46 +75,15 @@ export function JobSiteForm({ action, initial, customerAddress, cancelHref, subm
         </div>
       </FieldGroup>
 
-      <FieldGroup title="Delivery address" description="Where the box is dropped off.">
-        {customerAddress?.line1 && (
-          <button type="button" onClick={copyCustomerAddress} className={btn.secondary}>
-            Same as customer address
-          </button>
-        )}
-        <div className="grid gap-3 sm:grid-cols-6">
-          <TextField className="sm:col-span-6" name="siteAddressLine1" label="Street address" defaultValue={v("siteAddressLine1")} error={err("siteAddressLine1")} />
-          <TextField className="sm:col-span-6" name="siteAddressLine2" label="Apt / suite / unit" defaultValue={v("siteAddressLine2")} />
-          <TextField className="sm:col-span-3" name="siteCity" label="City" defaultValue={v("siteCity")} />
-          <TextField className="sm:col-span-1" name="siteState" label="State" defaultValue={v("siteState") || "UT"} />
-          <TextField className="sm:col-span-2" name="sitePostalCode" label="ZIP" inputMode="numeric" defaultValue={v("sitePostalCode")} />
-          {taxAreas.length > 0 && (
-            <SelectField
-              className="sm:col-span-6"
-              name="taxAreaId"
-              label="Sales tax area"
-              defaultValue={v("taxAreaId")}
-              emptyLabel="Automatic (from the city)"
-              options={areaOptions}
-              hint="Choose by hand if the address is outside city limits (e.g. unincorporated Washington County)."
-              error={err("taxAreaId")}
-            />
-          )}
-        </div>
-      </FieldGroup>
-
       <details open={hasNewAddress} className="rounded-2xl bg-white p-5 ring-1 ring-zinc-200 dark:bg-zinc-900 dark:ring-zinc-800">
         <summary className="cursor-pointer font-medium text-zinc-900 dark:text-zinc-100">
           Moving? Add the new address
         </summary>
-        <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
+        <p className="mt-1 text-sm text-zinc-600 dark:text-zinc-400">
           Where the box goes next, often after a stay in our storage yard. Leave empty if the box stays put.
         </p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-6">
-          <TextField className="sm:col-span-6" name="newAddressLine1" label="New street address" defaultValue={v("newAddressLine1")} />
-          <TextField className="sm:col-span-6" name="newAddressLine2" label="Apt / suite / unit" defaultValue={v("newAddressLine2")} />
-          <TextField className="sm:col-span-3" name="newCity" label="City" defaultValue={v("newCity")} />
-          <TextField className="sm:col-span-1" name="newState" label="State" defaultValue={v("newState")} />
-          <TextField className="sm:col-span-2" name="newPostalCode" label="ZIP" inputMode="numeric" defaultValue={v("newPostalCode")} />
+        <div className="mt-3">
+          <AddressFields names={{ line1: "newAddressLine1", line2: "newAddressLine2", city: "newCity", state: "newState", postalCode: "newPostalCode" }} value={v} error={err} places={places}>
           {taxAreas.length > 0 && (
             <SelectField
               className="sm:col-span-6"
@@ -125,6 +95,7 @@ export function JobSiteForm({ action, initial, customerAddress, cancelHref, subm
               error={err("newTaxAreaId")}
             />
           )}
+          </AddressFields>
         </div>
       </details>
 
@@ -144,13 +115,14 @@ export function JobSiteForm({ action, initial, customerAddress, cancelHref, subm
         </div>
       </FieldGroup>
 
-      <FieldGroup title="Dates & notes">
-        <div className="grid gap-3 sm:grid-cols-2">
+      <details open={Boolean(v("startDate") || v("endDate") || v("notes") || err("startDate") || err("endDate"))} className="rounded-2xl bg-white p-4 ring-1 ring-zinc-200 sm:p-5 dark:bg-zinc-900 dark:ring-zinc-800">
+        <summary className="font-medium text-zinc-900 dark:text-zinc-100">Dates and notes (optional)</summary>
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
           <TextField name="startDate" label="Start date" type="date" defaultValue={v("startDate")} error={err("startDate")} />
           <TextField name="endDate" label="Expected end date" type="date" defaultValue={v("endDate")} error={err("endDate")} />
           <TextArea className="sm:col-span-2" name="notes" label="Notes" defaultValue={v("notes")} />
         </div>
-      </FieldGroup>
+      </details>
 
       <FormError error={state.error} />
       <div className="flex gap-2">

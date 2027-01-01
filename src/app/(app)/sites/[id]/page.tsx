@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { formatAddress, formatDate } from "@/lib/format";
 import { DOOR_FACING_LABELS, formatRate, rentalStage } from "@/lib/labels";
-import { getJobSite, JOB_SITE_STATUS_LABELS } from "@/server/job-sites";
+import { NextSteps } from "@/components/next-steps";
+import { getJobSite, getNextSteps, JOB_SITE_STATUS_LABELS } from "@/server/job-sites";
 import { canEditCustomers } from "@/server/permissions";
 import { Badge, btn, Card, Details, EmptyState, PageHeader } from "@/components/ui";
 import { NoteForm } from "@/components/inline-forms";
@@ -13,6 +14,8 @@ import { addJobSiteNoteAction } from "../actions";
 
 const SITE_TONE = { QUOTE: "amber", ACTIVE: "green", COMPLETED: "gray", CANCELLED: "gray" } as const;
 
+export const metadata = { title: "Job site" };
+
 export default async function JobSitePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();
@@ -20,6 +23,7 @@ export default async function JobSitePage({ params }: { params: Promise<{ id: st
   if (!result) notFound();
   const { site, notes } = result;
   const canEdit = canEditCustomers(session);
+  const steps = await getNextSteps(session, id);
   const openRentals = site.rentals.filter((r) => r.status === "RESERVED" || r.status === "ACTIVE");
   const closedRentals = site.rentals.filter((r) => r.status === "ENDED" || r.status === "CANCELLED");
 
@@ -73,6 +77,8 @@ export default async function JobSitePage({ params }: { params: Promise<{ id: st
         }
       />
 
+      <NextSteps steps={steps} />
+
       <Card title="Addresses">
         <Details
           items={[
@@ -118,7 +124,7 @@ export default async function JobSitePage({ params }: { params: Promise<{ id: st
                 <Link href={`/rentals/${r.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-sm hover:opacity-80">
                   <span className="w-16 font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">{r.container.unitNumber}</span>
                   <Badge tone={r.status === "RESERVED" ? "amber" : r.status === "ACTIVE" ? "blue" : "gray"}>{rentalStage(r)}</Badge>
-                  <span className="flex-1 text-zinc-500 dark:text-zinc-400">
+                  <span className="flex-1 text-zinc-600 dark:text-zinc-400">
                     {r.status === "RESERVED"
                       ? `Planned ${formatDate(r.plannedStartDate) || "—"}`
                       : r.status === "ACTIVE" && r.location === "STORAGE"

@@ -1,17 +1,20 @@
 import { notFound, redirect } from "next/navigation";
 import { requireSession } from "@/lib/session";
 import { getCustomer, listCategories } from "@/server/customers";
+import { getPlaces } from "@/server/places";
 import { canEditCustomers } from "@/server/permissions";
 import { PageHeader } from "@/components/ui";
 import { updateCustomerAction } from "../../actions";
 import { CustomerForm } from "../../customer-form";
+
+export const metadata = { title: "Edit customer" };
 
 export default async function EditCustomerPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();
   if (!canEditCustomers(session)) redirect(`/customers/${id}`);
 
-  const [result, categories] = await Promise.all([getCustomer(session, id), listCategories(session)]);
+  const [result, categories, places] = await Promise.all([getCustomer(session, id), listCategories(session), getPlaces(session)]);
   if (!result) notFound();
   const { customer } = result;
 
@@ -21,6 +24,7 @@ export default async function EditCustomerPage({ params }: { params: Promise<{ i
       <CustomerForm
         action={updateCustomerAction.bind(null, id)}
         categories={categories}
+        places={places}
         cancelHref={`/customers/${id}`}
         submitLabel="Save changes"
         initial={{
@@ -36,6 +40,7 @@ export default async function EditCustomerPage({ params }: { params: Promise<{ i
           state: customer.state,
           postalCode: customer.postalCode,
           notes: customer.notes,
+          textsOk: customer.textsOk ? "true" : "false",
           remindersOn: customer.remindersOff ? "false" : "true",
         }}
       />

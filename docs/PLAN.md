@@ -26,7 +26,7 @@ A cloud-based business management platform for White Box Mobile Storage. It is d
 | Database | PostgreSQL on Supabase | Managed database, backups, row-level security |
 | Login | Supabase Auth | Staff logins now; driver and customer logins later; two-factor for admins |
 | Database toolkit | Prisma | Readable database design file plus safe, versioned changes (migrations) |
-| Hosting | Vercel | Automatic deploys, HTTPS, separate preview and production sites |
+| Hosting | Render (moving from Vercel, decided 2026-12-31; see `render.yaml`) | Automatic deploys, HTTPS, separate preview and production sites |
 | Code storage | GitHub (private) | Version history and off-site backup of the code |
 
 ---
@@ -147,10 +147,14 @@ Database changes are applied to development first, checked, then promoted to pro
 ## 7. Future expansion (designed for, built later)
 
 - **More locations and acquisitions:** add Locations and Companies; transfer containers with full history.
-- **Employee and driver mobile access:** phone-friendly job list, photos, and completing deliveries on site. Delivered as an installable web app (no app store needed).
+- **Employee and driver mobile access:** phone-friendly job list, photos, and completing deliveries on site. Delivered as an installable web app (no app store needed). **Started 2026-12-18:** installable, with the getwhitebox.com icon (`src/app/manifest.ts`, `brand-mark.tsx`); step-by-step driver screens still to do.
 - **Customer portal:** customers log in to see their rentals, invoices and payments, limited to their own records.
 - **Billing and payments** inside the platform, route optimization, maps, GPS.
 - **Licensing:** onboarding other storage companies as separate Organizations.
+- **AI phone assistant (3 stages):**
+  1. **Built (2026-11-24, dev):** "Fill in from call notes" on Add customer – Claude reads typed/pasted notes and fills the customer + first job site form, lists what's still to ask; a person checks and saves. Needs `ANTHROPIC_API_KEY`.
+  2. Calls recorded and transcribed → draft leads in a "To review" list. Depends on the phone system (FreedomVoice may not expose call audio; alternatives: OpenPhone/Quo, Dialpad, Twilio). Announce recording (some callers' states need all-party consent). After going live with backups.
+  3. AI receptionist for after-hours/overflow calls: intake questions, prices, availability, pencil-in bookings for staff to confirm.
 
 ---
 
@@ -190,6 +194,8 @@ Notes:
 - The 30-minute "on our way" message is best sent when the driver taps **"On my way"** for the next stop, since real timing shifts during the day; a clock-based fallback is possible.
 - Reminders by **email** are free (Resend free tier, from getwhitebox.com). Reminders by **text (SMS)** need an SMS provider (e.g. Twilio): roughly a cent or two per text plus about $1–2/month for a number, and US carrier registration for business texting (one-time and small monthly fees). Confirm current pricing when building.
 - The office can override the window or set an exact time for any job ("after 2pm only").
+- **Trip photos (built 2026-12-17, dev):** the driver can add up to 10 photos when tapping "done" (or later) – e.g. the placed box. Finished trips show **Email photos** (Resend, photos attached) and **Text photos** (Twilio picture message from the White Box business number, up to 10 photos). Every send is logged on the trip. Photos are private, add-only, under `<companyId>/jobs/<jobId>/` in the existing photo storage; the email/text service gets 24-hour links. Photo texts follow the texting rules below.
+- **Texting (built 2026-12-18, dev; Twilio):** reminders also go by text, invoices have **Text pay link**, and customer pages show the two-way conversation; a **Texts** page lists all conversations with a "new" count. Only customers marked "agreed to get texts"; STOP/START honored per number. Setup: `TWILIO_ACCOUNT_SID` + `TWILIO_AUTH_TOKEN`, the number in Settings → Reminders, and in Twilio the number's incoming-message webhook = `https://<site>/api/texts/incoming` (POST). Replies only arrive on the live site.
 - Actual times are recorded when the driver completes a job.
 
 ---
@@ -201,6 +207,7 @@ Notes:
 - **Sent by email link** (no login needed; secure, expiring link). Customer reviews, agrees to sign electronically, types/draws their signature.
 - **Audit trail** for each signature: who, when, IP address, device, exact document version, consent to e-sign (US ESIGN Act / UETA basics).
 - **Signed PDF** stored with the rental and emailed to both parties. Signed contracts can't be edited.
+- **Built (2026-12-29; database part not tested yet):** wording in Settings → Contract wording (plain text with details the app fills in and spots for initials, signature, name and date); **+ New contract** on the customer page; emailed or copied link, or signing in person; the customer draws their own signature and initials (typing is the fallback) and taps each spot; signed PDF with a signing record, stored and emailed to both. The owner's contract wording is still being reviewed, and a lawyer should review it and the e-sign consent.
 - Can include **autopay authorization** (ACH or card) so the contract and payment setup happen together.
 - The agreement **text** should be reviewed by an attorney; the app handles delivery and signing.
 - Built in (no per-envelope fees), which also makes it part of the product for licensees.
@@ -216,6 +223,7 @@ Notes:
 - Email with a pay link; reminders for overdue invoices; payment status visible on the customer and rental.
 - Runs alongside Square at first (export or mark-as-paid), then replaces Square billing.
 - **Built (8a, 2026-11-22, dev only):** first invoice on scheduling a delivery; monthly invoices by a daily run (`/api/cron/billing`, 7 days ahead); redelivery and pickup fees on scheduling those trips; charges removed when trips/reservations are cancelled; manual invoices (cleaning, damage); record check/cash/Square payments; void; invoice email with "View and pay" link; public pay page; Stripe Checkout (card + ACH) through a provider-neutral plug (`src/lib/payments/`); webhook + confirm-on-return; Settings → Billing; Billing card on rentals; Invoices on customers. Existing rentals start with billing off (still billed in Square) until switched on per rental.
+- **Reports (2026-12-31):** Reports → Revenue (received / invoiced, without sales tax; month, quarter, year to date, Jan 1–Dec 31, any dates), Cash flow & profit, Bank transactions. Bank data comes from Plaid (Settings → Bank); profit = payments recorded in the app + other income − bank expenses. Loans, owner money, sales tax paid and equipment bought change cash, not profit.
 - **Still to do (8b):** overdue reminder emails, saved payment methods / autopay, refunds, deposits, customer statements, PDF invoices, Square payment import.
 
 ### Payments & fees (researched 2026-11-20)

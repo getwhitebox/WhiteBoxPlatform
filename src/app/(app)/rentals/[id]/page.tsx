@@ -5,7 +5,7 @@ import { requireSession } from "@/lib/session";
 import { formatAddress, formatDate, formatDateTime } from "@/lib/format";
 import { CLEANLINESS_LABELS, CONTAINER_STATUS_LABELS, DOOR_FACING_LABELS, EVENT_LABELS, JOB_STATUS_LABELS, JOB_TYPE_LABELS, arrivalWindow, daysSince, formatRate, rentalStage, type Cleanliness } from "@/lib/labels";
 import { getRental, getYards, todayIn } from "@/server/rentals";
-import { getScheduleSettings, jobTypesFor, listRentalJobs } from "@/server/jobs";
+import { getComingDays, getScheduleSettings, jobTypesFor, listRentalJobs } from "@/server/jobs";
 import { cancelJobAction, scheduleJobAction } from "../../schedule/actions";
 import { ScheduleJobForm, SimpleActionButton } from "../../schedule/job-forms";
 import { canEditCustomers } from "@/server/permissions";
@@ -23,13 +23,15 @@ const STAGE_TONE = { RESERVED: "amber", ACTIVE: "blue", ENDED: "gray", CANCELLED
 const dollars = (cents: number | null) => (cents === null ? "" : (cents / 100).toFixed(2));
 const money = (cents: number | null) => (cents === null ? "" : `$${(cents / 100).toFixed(2)}`);
 
+export const metadata = { title: "Rental" };
+
 export default async function RentalPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const session = await requireSession();
   const result = await getRental(session, id);
   if (!result) notFound();
   const { rental: r, events } = result;
-  const yards = await getYards(session);
+  const [yards, coming] = await Promise.all([getYards(session), getComingDays(session)]);
   const [jobs, schedule] = await Promise.all([listRentalJobs(session, id), getScheduleSettings(session)]);
   const openJob = jobs.find((j) => j.status === "SCHEDULED" || j.status === "EN_ROUTE");
   const tripTypes = jobTypesFor(r);
@@ -114,7 +116,7 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
                   {formatDate(j.scheduledDate)}
                 </Link>
                 <span>{arrivalWindow(j.plannedTime, j.windowMinutes)}</span>
-                <span className="text-zinc-500 dark:text-zinc-400">· {JOB_STATUS_LABELS[j.status]}</span>
+                <span className="text-zinc-600 dark:text-zinc-400">· {JOB_STATUS_LABELS[j.status]}</span>
                 {canEdit && (j.status === "SCHEDULED" || j.status === "EN_ROUTE") && (
                   <SimpleActionButton action={cancelJobAction.bind(null, j.id)} label="Cancel" className="text-sm underline" confirm="Cancel this trip?" />
                 )}
@@ -126,7 +128,7 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
           <ScheduleJobForm
             action={scheduleJobAction.bind(null, id)}
             types={tripTypes}
-            today={today}
+            today={coming.nextWorkDay}
             yards={yards}
             hasNewAddress={Boolean(site.newAddressLine1)}
             windowMinutes={schedule.windowMinutes}
@@ -134,7 +136,7 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
           />
         )}
         {openJob && <p className="text-sm text-zinc-600 dark:text-zinc-400">A trip is already scheduled. It updates this box automatically when the driver marks it done.</p>}
-        {jobs.length === 0 && tripTypes.length === 0 && <p className="text-sm text-zinc-500 dark:text-zinc-400">No trips.</p>}
+        {jobs.length === 0 && tripTypes.length === 0 && <p className="text-sm text-zinc-600 dark:text-zinc-400">No trips.</p>}
       </Card>
 
       {billing && (
@@ -154,7 +156,7 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
               ))}
             </ul>
           ) : (
-            <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
+            <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
               No invoices yet.{r.autoBill ? " The first one is created when the delivery is scheduled." : ""}
             </p>
           )}
@@ -194,7 +196,7 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
 
       {canEdit && (r.status === "RESERVED" || r.status === "ACTIVE") && (
         <Card title="Record a move without scheduling">
-          <p className="mb-3 text-sm text-zinc-500 dark:text-zinc-400">
+          <p className="mb-3 text-sm text-zinc-600 dark:text-zinc-400">
             For moves that already happened, or weren&apos;t scheduled. Normally, schedule a trip above and the driver marks it done.
           </p>
           <div className="space-y-2">
@@ -270,7 +272,7 @@ export default async function RentalPage({ params }: { params: Promise<{ id: str
                   {d.cleanliness && <span className="text-zinc-600 dark:text-zinc-400"> · {CLEANLINESS_LABELS[d.cleanliness]}</span>}
                   {e.toLocation && <span className="text-zinc-600 dark:text-zinc-400"> · {e.toLocation.name}</span>}
                   {e.notes && <p className="text-zinc-700 dark:text-zinc-300">{e.notes}</p>}
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  <p className="text-xs text-zinc-600 dark:text-zinc-400">
                     {formatDateTime(e.occurredAt, session.company.timeZone)} · {e.recordedBy?.fullName ?? e.recordedBy?.email ?? "System"}
                   </p>
                 </li>

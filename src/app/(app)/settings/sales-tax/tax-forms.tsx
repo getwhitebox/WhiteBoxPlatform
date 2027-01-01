@@ -15,7 +15,7 @@ export function TaxRateForm({ action, today }: { action: Action; today: string }
   const v = (n: string, d = "") => state.values?.[n] ?? d;
   return (
     <form action={formAction} className="grid gap-2 sm:grid-cols-6">
-      <TextField className="sm:col-span-1" name="rate" label="New rate (%)" inputMode="numeric" placeholder="6.75" defaultValue={v("rate")} error={state.fieldErrors?.rate} />
+      <TextField className="sm:col-span-1" name="rate" label="New rate (%)" inputMode="decimal" placeholder="6.75" defaultValue={v("rate")} error={state.fieldErrors?.rate} />
       <TextField className="sm:col-span-2" name="effectiveFrom" label="Starts on" type="date" defaultValue={v("effectiveFrom", today)} error={state.fieldErrors?.effectiveFrom} />
       <TextField className="sm:col-span-3" name="source" label="Source (optional)" placeholder="Utah rate table, Q1 2027" defaultValue={v("source")} />
       <div className="flex flex-wrap items-center gap-3 sm:col-span-6">

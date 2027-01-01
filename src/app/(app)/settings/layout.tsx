@@ -1,5 +1,5 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
+import { SettingsTabs } from "@/components/settings-tabs";
 
 const TABS = [
   { href: "/settings/categories", label: "Customer categories" },
@@ -8,23 +8,15 @@ const TABS = [
   { href: "/settings/yards", label: "Yards" },
   { href: "/settings/reminders", label: "Reminders" },
   { href: "/settings/billing", label: "Billing" },
+  { href: "/settings/contracts", label: "Contract wording" },
   { href: "/settings/sales-tax", label: "Sales tax" },
+  { href: "/settings/bank", label: "Bank" },
 ];
 
 export default function SettingsLayout({ children }: { children: ReactNode }) {
   return (
     <div className="space-y-4">
-      <nav aria-label="Settings" className="flex flex-wrap gap-2">
-        {TABS.map((t) => (
-          <Link
-            key={t.href}
-            href={t.href}
-            className="rounded-full bg-white px-3 py-1.5 text-sm text-zinc-700 ring-1 ring-zinc-300 hover:bg-zinc-50 dark:bg-zinc-900 dark:text-zinc-300 dark:ring-zinc-700"
-          >
-            {t.label}
-          </Link>
-        ))}
-      </nav>
+      <SettingsTabs tabs={TABS} />
       {children}
     </div>
   );
