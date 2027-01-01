@@ -43,3 +43,7 @@ next-env.d.ts
 
 # Generated database client (re-created by "prisma generate")
 /src/generated/
+
+# Backup work folders
+backup-work/
+restore-work/
